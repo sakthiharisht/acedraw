@@ -66,6 +66,7 @@ export class ClubRepo {
     if (!current) throw new Error(`No player ${id}`);
     const prefs = { ...current.preferences, ...changes.preferences };
     const next = { ...current, ...changes, preferences: prefs };
+    const gender = 'gender' in changes ? (changes.gender ?? null) : (current.gender ?? null);
     if (!next.name.trim()) throw new Error('A player needs a name');
     this.db
       .prepare(
@@ -79,7 +80,7 @@ export class ClubRepo {
         name: next.name.trim(),
         level: next.level,
         provisional: bit(next.provisional),
-        gender: next.gender ?? null,
+        gender,
         stronger: bit(prefs.playWithStronger),
         weaker: bit(prefs.playWithWeaker),
         style: prefs.gameStyle,

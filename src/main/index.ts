@@ -1,0 +1,119 @@
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { app, BrowserWindow, dialog, ipcMain, screen, shell } from 'electron';
+import { ACTION_NAMES, CHANNELS, type ActionName, type ClubActions } from '../shared/api';
+import { backup } from './backup';
+import { runCapture } from './capture';
+import { ClubService } from './club';
+import { openDatabase } from './db/database';
+import { ClubRepo } from './db/repo';
+
+// The board rings the bell without anyone touching it first.
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+
+const dataDir = process.env.ACEDRAW_DATA_DIR ?? app.getPath('userData');
+const windows = new Set<BrowserWindow>();
+
+function createWindow(view: 'main' | 'board'): BrowserWindow {
+  const displays = screen.getAllDisplays();
+  const primary = screen.getPrimaryDisplay();
+  const external = displays.find((d) => d.id !== primary.id);
+  const onSecondScreen = view === 'board' && external !== undefined;
+
+  const win = new BrowserWindow({
+    title: view === 'board' ? 'AceDraw board' : 'AceDraw',
+    width: view === 'board' ? 1280 : 1366,
+    height: view === 'board' ? 720 : 860,
+    minWidth: 1024,
+    minHeight: 640,
+    ...(onSecondScreen ? { x: external.bounds.x, y: external.bounds.y, fullscreen: true } : {}),
+    backgroundColor: view === 'board' ? '#0d1f17' : '#f6f4ef',
+    autoHideMenuBar: true,
+    show: false,
+    webPreferences: {
+      preload: join(import.meta.dirname, '../preload/index.cjs'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+    },
+  });
+
+  // Offline, local-only app: no new windows, no navigating away.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('https://')) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (event) => event.preventDefault());
+  win.once('ready-to-show', () => win.show());
+  win.on('closed', () => windows.delete(win));
+  windows.add(win);
+
+  const hash = view === 'board' ? 'board' : 'checkin';
+  if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(`${process.env.ELECTRON_RENDERER_URL}#/${hash}`);
+  else void win.loadFile(join(import.meta.dirname, '../renderer/index.html'), { hash: `/${hash}` });
+  return win;
+}
+
+function broadcast(channel: string, payload?: unknown): void {
+  for (const win of windows) if (!win.isDestroyed()) win.webContents.send(channel, payload);
+}
+
+async function start(): Promise<void> {
+  mkdirSync(dataDir, { recursive: true });
+  const repo = new ClubRepo(openDatabase(join(dataDir, 'acedraw.db')));
+  backup(repo, join(dataDir, 'backups'), new Date());
+  const club = new ClubService(repo);
+
+  const actions: ClubActions = {
+    getState: () => club.getState(),
+    checkIn: (id) => club.checkIn(id),
+    checkOut: (id, feedback) => club.checkOut(id, feedback),
+    addPlayer: (input, checkIn) => club.addPlayer(input, checkIn),
+    updatePlayer: (id, changes) => club.updatePlayer(id, changes),
+    addDemoPlayers: (count) => club.addDemoPlayers(count),
+    setCourtAvailable: (id, available) => club.setCourtAvailable(id, available),
+    makeDraft: (keepEdits) => club.makeDraft(keepEdits),
+    swapPlayers: (a, b) => club.swapPlayers(a, b),
+    toggleCourtLock: (id) => club.toggleCourtLock(id),
+    fixCourt: (id) => club.fixCourt(id),
+    publish: () => club.publish(),
+    endRound: () => club.endRound(),
+    endSession: () => {
+      club.endSession();
+      backup(repo, join(dataDir, 'backups'), new Date(), true);
+    },
+    setClubName: (name) => club.setClubName(name),
+    setRoundMinutes: (minutes) => club.setRoundMinutes(minutes),
+    setOrganiserPin: (pin, current) => club.setOrganiserPin(pin, current),
+    verifyPin: (pin) => club.verifyPin(pin),
+  };
+
+  ipcMain.handle(CHANNELS.call, (_event, name: ActionName, args: unknown[]) => {
+    if (!ACTION_NAMES.includes(name)) throw new Error(`Unknown action ${String(name)}`);
+    const action = actions[name] as (...a: unknown[]) => unknown;
+    return action(...(Array.isArray(args) ? args : []));
+  });
+
+  club.onChange(() => broadcast(CHANNELS.state, club.getState()));
+  club.onBell(() => broadcast(CHANNELS.bell));
+
+  const main = createWindow('main');
+  const board = createWindow('board');
+  main.on('closed', () => app.quit());
+
+  if (process.env.ACEDRAW_CAPTURE_DIR) await runCapture(club, main, board, process.env.ACEDRAW_CAPTURE_DIR);
+}
+
+app
+  .whenReady()
+  .then(start)
+  .catch((error: unknown) => {
+    console.error(error);
+    if (process.env.ACEDRAW_CAPTURE_DIR) return app.exit(1);
+    dialog.showErrorBox('AceDraw could not start', `${error instanceof Error ? error.message : String(error)}
+
+Data folder: ${dataDir}`);
+    app.exit(1);
+  });
+
+app.on('window-all-closed', () => app.quit());

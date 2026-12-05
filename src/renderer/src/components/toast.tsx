@@ -1,0 +1,55 @@
+import { useEffect, useState } from 'react';
+import { errorMessage } from '../api';
+
+type Tone = 'info' | 'good' | 'error';
+interface Toast {
+  id: number;
+  message: string;
+  tone: Tone;
+}
+
+let toasts: Toast[] = [];
+let nextId = 1;
+const listeners = new Set<(t: Toast[]) => void>();
+
+function emit() {
+  for (const l of listeners) l(toasts);
+}
+
+/** Shows a short message at the bottom of the screen. */
+export function notify(message: string, tone: Tone = 'info'): void {
+  const toast = { id: nextId++, message, tone };
+  toasts = [...toasts, toast].slice(-3);
+  emit();
+  setTimeout(() => {
+    toasts = toasts.filter((t) => t.id !== toast.id);
+    emit();
+  }, tone === 'error' ? 6000 : 3500);
+}
+
+/** Runs an action and shows any error it throws. */
+export async function attempt<T>(action: () => Promise<T>): Promise<T | undefined> {
+  try {
+    return await action();
+  } catch (error) {
+    notify(errorMessage(error), 'error');
+    return undefined;
+  }
+}
+
+export function Toasts() {
+  const [list, setList] = useState(toasts);
+  useEffect(() => {
+    listeners.add(setList);
+    return () => void listeners.delete(setList);
+  }, []);
+  return (
+    <div className="toasts" role="status" aria-live="polite">
+      {list.map((t) => (
+        <div key={t.id} className={`toast ${t.tone}`}>
+          {t.message}
+        </div>
+      ))}
+    </div>
+  );
+}

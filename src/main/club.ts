@@ -80,6 +80,7 @@ export class ClubService {
     const session = this.repo.openSession() ?? null;
     const courts = this.repo.listCourts();
     return {
+      clubName: this.repo.getSetting('clubName', 'Avonhead Tennis Club'),
       session,
       players: this.repo.listPlayers(true),
       present: session ? this.repo.presentPlayerIds(session.id) : [],
@@ -231,13 +232,13 @@ export class ClubService {
     this.makeDraft(false);
   }
 
-  /** Ends the round on court now, as if the bell had rung. */
+  /** Ends the round on court now and rings the bell. */
   endRound(): void {
     const round = this.currentRound();
     if (!round || round.endedAt) return;
     this.repo.endRound(round.id, this.iso());
     clearTimeout(this.bellTimer);
-    this.changed();
+    this.ring();
   }
 
   /** Ends the night: everyone is checked out and the draft is cleared. */
@@ -247,6 +248,12 @@ export class ClubService {
     this.repo.endSession(session.id, this.iso());
     this.draft = null;
     clearTimeout(this.bellTimer);
+    this.changed();
+  }
+
+  setClubName(name: string): void {
+    if (!name.trim()) throw new Error('The club needs a name');
+    this.repo.setSetting('clubName', name.trim());
     this.changed();
   }
 
@@ -314,13 +321,17 @@ export class ClubService {
     const round = this.currentRound();
     if (!round || round.endedAt) return;
     const wait = Date.parse(round.endsAt) - this.clock.now().getTime();
-    const ring = () => {
+    const timeUp = () => {
       this.repo.endRound(round.id, round.endsAt);
-      for (const listener of this.bellListeners) listener();
-      this.changed();
+      this.ring();
     };
-    if (wait <= 0) ring();
-    else this.bellTimer = setTimeout(ring, wait);
+    if (wait <= 0) timeUp();
+    else this.bellTimer = setTimeout(timeUp, wait);
+  }
+
+  private ring(): void {
+    for (const listener of this.bellListeners) listener();
+    this.changed();
   }
 
   private requireDraft(): DraftState {

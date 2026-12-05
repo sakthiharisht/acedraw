@@ -8,6 +8,9 @@ const FIRST_NAMES = [
   'Eli', 'Fran', 'Gus', 'Hana', 'Ivan', 'Jade', 'Kai', 'Lena', 'Max', 'Nora',
 ];
 
+const FEMALE = new Set(['Aroha', 'Cara', 'Ella', 'Grace', 'Isla', 'Kiri', 'Mia', 'Olivia', 'Priya', 'Ruby', 'Una', 'Yasmin', 'Zoe', 'Bella', 'Dana', 'Fran', 'Hana', 'Jade', 'Lena', 'Nora']);
+const MALE = new Set(['Ben', 'Dev', 'Finn', 'Hemi', 'Jack', 'Liam', 'Nikau', 'Tama', 'Vik', 'Wiremu', 'Amir', 'Cody', 'Eli', 'Gus', 'Ivan', 'Max']);
+
 export interface SimMember extends Player {
   /** Chance of turning up on a given club night. */
   attendance: number;
@@ -34,11 +37,13 @@ export function makeClub(size: number, seed: number): SimMember[] {
     const level = base + Math.floor(random() * 3);
     const first = FIRST_NAMES[i % FIRST_NAMES.length]!;
     const initial = String.fromCharCode(65 + Math.floor(random() * 26));
+    const genderRoll = random();
     return {
       id: `m${String(i + 1).padStart(2, '0')}`,
       name: `${first} ${initial}`,
       level,
-      gender: random() < 0.5 ? 'male' : 'female',
+      // Names that suggest a gender get it; the rest (Quinn, Sam, Xin, Kai) are a coin toss.
+      gender: FEMALE.has(first) ? 'female' : MALE.has(first) ? 'male' : genderRoll < 0.5 ? 'male' : 'female',
       attendance: 0.3 + random() * 0.5,
       preferences: {
         playWithStronger: random() >= 0.05,

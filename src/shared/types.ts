@@ -31,9 +31,11 @@ export interface NewPlayer {
   wtnDoubles?: number | null;
 }
 
-export type PlayerChanges = Partial<
-  Pick<StoredPlayer, 'name' | 'level' | 'provisional' | 'gender' | 'wtnDoubles' | 'notes' | 'active'>
-> & { preferences?: Partial<PlayerPreferences> };
+export type PlayerChanges = Partial<Pick<StoredPlayer, 'name' | 'level' | 'provisional' | 'wtnDoubles' | 'notes' | 'active'>> & {
+  /** null clears it. */
+  gender?: Player['gender'] | null;
+  preferences?: Partial<PlayerPreferences>;
+};
 
 export interface StoredCourt {
   id: CourtId;
@@ -85,6 +87,7 @@ export interface Draft {
 
 /** Everything the screens need, pushed from the main process on every change. */
 export interface ClubState {
+  clubName: string;
   session: Session | null;
   players: StoredPlayer[];
   present: PlayerId[];

@@ -100,6 +100,21 @@ describe('a club night', () => {
     expect(club.getState().current?.number).toBe(2);
   });
 
+  it('rings the bell when the organiser ends a round early', () => {
+    const { club } = setup();
+    addPlayers(club, 8);
+    club.makeDraft();
+    club.publish();
+    const bell = vi.fn();
+    club.onBell(bell);
+    vi.advanceTimersByTime(5 * 60_000);
+    club.endRound();
+    expect(bell).toHaveBeenCalledOnce();
+    expect(club.getState().current?.endedAt).toBe(new Date(NIGHT.getTime() + 5 * 60_000).toISOString());
+    vi.advanceTimersByTime(20 * 60_000);
+    expect(bell).toHaveBeenCalledOnce();
+  });
+
   it("keeps the organiser's swaps when someone new checks in", () => {
     const { club } = setup();
     addPlayers(club, 16);
