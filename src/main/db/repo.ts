@@ -37,18 +37,20 @@ export class ClubRepo {
   addPlayer(input: NewPlayer, now: string): StoredPlayer {
     const name = input.name.trim();
     if (!name) throw new Error('A player needs a name');
+    if (input.level !== undefined && !(input.level >= 1 && input.level <= 9)) throw new Error('Grades run from C3 to A1');
     const id = randomUUID();
     const prefs = input.preferences ?? {};
     this.db
       .prepare(
         `INSERT INTO players (id, name, level, provisional, gender, play_with_stronger, play_with_weaker,
            game_style, singles, doubles_format, wtn_doubles, created_at, updated_at)
-         VALUES (:id, :name, :level, 1, :gender, :stronger, :weaker, :style, :singles, :format, :wtn, :now, :now)`,
+         VALUES (:id, :name, :level, :provisional, :gender, :stronger, :weaker, :style, :singles, :format, :wtn, :now, :now)`,
       )
       .run({
         id,
         name,
-        level: SELF_RATING_LEVEL[input.selfRating],
+        level: input.level ?? SELF_RATING_LEVEL[input.selfRating],
+        provisional: bit(input.level === undefined),
         gender: input.gender ?? null,
         stronger: bit(prefs.playWithStronger ?? true),
         weaker: bit(prefs.playWithWeaker ?? true),

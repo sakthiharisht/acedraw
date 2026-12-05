@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
-import type { CourtAssignment, PlayerId } from '../../../engine/types';
-import type { ClubState, StoredPlayer } from '../../../shared/types';
+import { useMemo, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import type { CourtAssignment, CourtId, PlayerId } from '../../../engine/types';
+import type { ClubState, StoredCourt, StoredPlayer } from '../../../shared/types';
 import { api, useNow } from '../api';
+import { useDrag, type DragItem, type Dragging, type DropTarget } from '../components/drag';
 import { Modal } from '../components/Modal';
 import { PlayerChip } from '../components/Player';
 import { attempt, notify } from '../components/toast';
@@ -16,6 +17,9 @@ export function Desk({ state }: { state: ClubState }) {
   const draft = state.draft;
   const nextNumber = (state.current?.number ?? 0) + 1;
 
+  const courtName = (id: CourtId) => state.courts.find((c) => c.id === id)?.name ?? id;
+  const openCourts = new Set(state.courts.filter((c) => c.available).map((c) => c.id));
+
   const tap = async (id: PlayerId) => {
     if (selected === null) return setSelected(id);
     if (selected === id) return setSelected(null);
@@ -23,6 +27,30 @@ export function Desk({ state }: { state: ClubState }) {
     setSelected(null);
     await attempt(() => api.swapPlayers(a, id));
   };
+
+  const moveMatch = async (from: CourtId, to: CourtId) => {
+    setSelected(null);
+    if (from === to) return;
+    const swapping = state.draft?.courts.some((c) => c.courtId === to);
+    await attempt(async () => {
+      await api.moveMatch(from, to);
+      notify(swapping ? `Swapped the matches on ${courtName(from)} and ${courtName(to)}` : `Moved the match to ${courtName(to)}`, 'good');
+    });
+  };
+
+  const canDrop = (item: DragItem, target: DropTarget) =>
+    item.kind === 'player'
+      ? target.kind === 'player' && target.id !== item.id
+      : target.kind === 'court' && target.id !== item.courtId && openCourts.has(target.id);
+
+  const drop = (item: DragItem, target: DropTarget) => {
+    setSelected(null);
+    if (item.kind === 'player' && target.kind === 'player') void attempt(() => api.swapPlayers(item.id, target.id));
+    if (item.kind === 'match' && target.kind === 'court') void moveMatch(item.courtId, target.id);
+  };
+
+  const drag = useDrag(canDrop, drop);
+  const grabPlayer = (id: PlayerId) => drag.grab({ kind: 'player', id, label: players.get(id)?.name ?? 'Player' });
 
   const fix = async (court: CourtAssignment) => {
     setSelected(null);
@@ -62,7 +90,7 @@ export function Desk({ state }: { state: ClubState }) {
         {draft && (
           <span className="stats">
             {playing} playing · {draft.sittingOut.length} sitting out
-            {draft.swaps > 0 && ` · ${draft.swaps} ${draft.swaps === 1 ? 'swap' : 'swaps'} by hand`}
+            {draft.swaps > 0 && ` · ${draft.swaps} ${draft.swaps === 1 ? 'change' : 'changes'} by hand`}
           </span>
         )}
         <span className="spacer" />
@@ -91,7 +119,7 @@ export function Desk({ state }: { state: ClubState }) {
       </div>
 
       <div className="court-toggles">
-        <span className="hint">Courts:</span>
+        <span className="hint">Open courts (tap one to mark it unavailable):</span>
         {state.courts.map((c) => (
           <button
             key={c.id}
@@ -103,8 +131,13 @@ export function Desk({ state }: { state: ClubState }) {
             {c.name}
           </button>
         ))}
-        {draft && <span className="hint" style={{ marginLeft: 12 }}>Tap one player, then another, to swap them.</span>}
       </div>
+      {draft && (
+        <div className="hint">
+          Drag a player onto another player to swap them, or drag a court's top bar to move the whole match to another court. Tapping two players
+          swaps them too.
+        </div>
+      )}
 
       {draft && (
         <>
@@ -116,19 +149,30 @@ export function Desk({ state }: { state: ClubState }) {
                   <DraftCourt
                     key={c.id}
                     court={court}
+                    courts={state.courts}
+                    usedCourts={draftCourts}
                     players={players}
                     selected={selected}
+                    dragging={drag.dragging}
                     edited={draft.editedCourts.includes(c.id)}
-                    onTap={(id) => void tap(id)}
+                    onTap={(id) => drag.tap(() => void tap(id))()}
+                    grabPlayer={grabPlayer}
+                    grabMatch={drag.grab({ kind: 'match', courtId: c.id, label: matchLabel(court, players) })}
+                    onMove={(to) => void moveMatch(c.id, to)}
                     onLock={() => void attempt(() => api.toggleCourtLock(c.id))}
                     onFix={() => void fix(court)}
                   />
                 );
               }
+              const over = drag.dragging?.target?.kind === 'court' && drag.dragging.target.id === c.id;
               return (
-                <div key={c.id} className={`court ${c.available ? 'free' : 'closed'}`}>
+                <div
+                  key={c.id}
+                  className={`court ${c.available ? 'free' : 'closed'} ${over ? 'drop-over' : ''}`}
+                  data-drop-court={c.available ? c.id : undefined}
+                >
                   <strong>{c.name}</strong>
-                  <span>{c.available ? 'Not needed this round' : 'Unavailable'}</span>
+                  <span>{c.available ? (drag.dragging?.item.kind === 'match' ? 'Drop the match here' : 'Free this round') : 'Unavailable'}</span>
                 </div>
               );
             })}
@@ -141,7 +185,15 @@ export function Desk({ state }: { state: ClubState }) {
             ) : (
               <div className="chips">
                 {draft.sittingOut.map((id) => (
-                  <PlayerChip key={id} player={players.get(id)} selected={selected === id} onClick={() => void tap(id)} />
+                  <PlayerChip
+                    key={id}
+                    player={players.get(id)}
+                    selected={selected === id}
+                    onClick={drag.tap(() => void tap(id))}
+                    onPointerDown={grabPlayer(id)}
+                    lifted={drag.dragging?.item.kind === 'player' && drag.dragging.item.id === id}
+                    dropOver={drag.dragging?.target?.kind === 'player' && drag.dragging.target.id === id}
+                  />
                 ))}
               </div>
             )}
@@ -160,6 +212,7 @@ export function Desk({ state }: { state: ClubState }) {
         </>
       )}
 
+      {drag.dragging && <div className="drag-ghost" style={{ left: drag.dragging.x, top: drag.dragging.y }}>{drag.dragging.item.label}</div>}
       {confirmEnd && <EndNight onClose={() => setConfirmEnd(false)} />}
       {confirmPublish && state.current && (
         <Modal onClose={() => setConfirmPublish(false)}>
@@ -182,20 +235,37 @@ export function Desk({ state }: { state: ClubState }) {
   );
 }
 
+function matchLabel(court: CourtAssignment, players: Map<PlayerId, StoredPlayer>): string {
+  const names = (team: PlayerId[]) => team.map((id) => players.get(id)?.name.split(/\s+/)[0] ?? '?').join(' & ');
+  return `${court.courtName}: ${names(court.teams[0])} v ${names(court.teams[1])}`;
+}
+
 function DraftCourt({
   court,
+  courts,
+  usedCourts,
   players,
   selected,
+  dragging,
   edited,
   onTap,
+  grabPlayer,
+  grabMatch,
+  onMove,
   onLock,
   onFix,
 }: {
   court: CourtAssignment;
+  courts: StoredCourt[];
+  usedCourts: Map<CourtId, CourtAssignment>;
   players: Map<PlayerId, StoredPlayer>;
   selected: PlayerId | null;
+  dragging: Dragging | null;
   edited: boolean;
   onTap: (id: PlayerId) => void;
+  grabPlayer: (id: PlayerId) => (e: ReactPointerEvent) => void;
+  grabMatch: (e: ReactPointerEvent) => void;
+  onMove: (to: CourtId) => void;
   onLock: () => void;
   onFix: () => void;
 }) {
@@ -204,11 +274,37 @@ function DraftCourt({
     return hits.some((w) => w.severity === 'red') ? 'red' : hits.length > 0 ? 'amber' : undefined;
   };
   const sum = (team: PlayerId[]) => team.reduce((s, id) => s + (players.get(id)?.level ?? 0), 0);
+  const lifted = dragging?.item.kind === 'match' && dragging.item.courtId === court.courtId;
+  const over = dragging?.target?.kind === 'court' && dragging.target.id === court.courtId;
+
+  // The top bar picks up the whole match, except where it has its own controls.
+  const grabBar = (e: ReactPointerEvent) => {
+    if ((e.target as HTMLElement).closest('button, select')) return;
+    grabMatch(e);
+  };
 
   return (
-    <div className={`court ${court.status} ${court.locked ? 'locked' : ''}`}>
-      <div className="court-head">
-        <h3>{court.courtName}</h3>
+    <div
+      className={`court ${court.status} ${court.locked ? 'locked' : ''} ${lifted ? 'lifted' : ''} ${over ? 'drop-over' : ''}`}
+      data-drop-court={court.courtId}
+    >
+      <div className="court-head" onPointerDown={grabBar} title="Drag this bar to move the match to another court">
+        <span className="grip" aria-hidden="true">
+          ⠿
+        </span>
+        <label className="court-name" title="Move this match to another court">
+          {court.courtName}
+          <span className="caret" aria-hidden="true" />
+          <select value={court.courtId} onChange={(e) => onMove(e.target.value)} aria-label={`${court.courtName}: move this match to another court`}>
+            {courts
+              .filter((c) => c.available)
+              .map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.id === court.courtId ? c.name : usedCourts.has(c.id) ? `Swap with ${c.name}` : `Move to ${c.name}`}
+                </option>
+              ))}
+          </select>
+        </label>
         {court.kind === 'singles' && <span className="kind">Singles</span>}
         {edited && !court.locked && <span className="kind">Edited</span>}
         <span className="tools">
@@ -232,7 +328,16 @@ function DraftCourt({
           {t === 1 && <div className="vs">VS</div>}
           <div className={`team ${court.kind === 'singles' ? 'singles' : ''}`}>
             {team.map((id) => (
-              <PlayerChip key={id} player={players.get(id)} selected={selected === id} warn={warnFor(id)} onClick={() => onTap(id)} />
+              <PlayerChip
+                key={id}
+                player={players.get(id)}
+                selected={selected === id}
+                warn={warnFor(id)}
+                onClick={() => onTap(id)}
+                onPointerDown={grabPlayer(id)}
+                lifted={dragging?.item.kind === 'player' && dragging.item.id === id}
+                dropOver={dragging?.target?.kind === 'player' && dragging.target.id === id}
+              />
             ))}
             <span className="sum num" title="Team total, A1 = 9 down to C3 = 1">
               {sum(team)}

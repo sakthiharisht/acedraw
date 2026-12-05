@@ -12,6 +12,7 @@ export interface ClubActions {
   setCourtAvailable(courtId: CourtId, available: boolean): void;
   makeDraft(keepEdits?: boolean): void;
   swapPlayers(a: PlayerId, b: PlayerId): void;
+  moveMatch(from: CourtId, to: CourtId): void;
   toggleCourtLock(courtId: CourtId): void;
   fixCourt(courtId: CourtId): [PlayerId, PlayerId] | null;
   publish(): void;
@@ -35,6 +36,7 @@ export const ACTION_NAMES: ActionName[] = [
   'setCourtAvailable',
   'makeDraft',
   'swapPlayers',
+  'moveMatch',
   'toggleCourtLock',
   'fixCourt',
   'publish',

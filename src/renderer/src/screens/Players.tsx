@@ -1,7 +1,9 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useState } from 'react';
 import type { DoublesFormat, GameStyle, PlayerPreferences } from '../../../engine/types';
-import type { ClubState, PlayerChanges, SelfRating, StoredPlayer } from '../../../shared/types';
+import type { ClubState, PlayerChanges, StoredPlayer } from '../../../shared/types';
 import { api } from '../api';
+import { Modal } from '../components/Modal';
+import { PlayerForm } from '../components/PlayerForm';
 import { attempt, notify } from '../components/toast';
 import { GRADES } from '../format';
 
@@ -26,7 +28,7 @@ export function Players({ state }: { state: ClubState }) {
       <div className="empty">
         <h2>No players yet</h2>
         <div>Players add themselves when they check in, or you can add them here.</div>
-        <AddPlayer />
+        <AddPlayer here={state.session !== null} />
         <button
           type="button"
           className="btn"
@@ -63,7 +65,7 @@ export function Players({ state }: { state: ClubState }) {
           ))}
         </div>
         <span style={{ flex: 1 }} />
-        <AddPlayer />
+        <AddPlayer here={state.session !== null} />
       </div>
       <table className="roster">
         <thead>
@@ -76,7 +78,7 @@ export function Players({ state }: { state: ClubState }) {
             <th style={{ width: 56 }} title="Happy to play with newer players">Down</th>
             <th style={{ width: 136 }}>Style</th>
             <th style={{ width: 64 }}>Singles</th>
-            <th style={{ width: 150 }} title="What kind of doubles they prefer">Doubles</th>
+            <th style={{ width: 130 }} title="Would they like mixed doubles?">Mixed?</th>
             <th style={{ width: 76 }}>WTN</th>
             <th>Notes</th>
             <th style={{ width: 90 }} />
@@ -149,9 +151,9 @@ function Row({ player: p, here }: { player: StoredPlayer; here: boolean }) {
       </td>
       <td>
         <select value={p.preferences.doublesFormat} onChange={(e) => pref({ doublesFormat: e.target.value as DoublesFormat })}>
-          <option value="any">Any</option>
-          <option value="mixed">Mixed</option>
-          <option value="same-gender">Same gender</option>
+          <option value="any">Don't mind</option>
+          <option value="mixed">Yes</option>
+          <option value="same-gender">No</option>
         </select>
       </td>
       <td>
@@ -214,29 +216,41 @@ function BlurInput({
   );
 }
 
-function AddPlayer() {
-  const [name, setName] = useState('');
-  const [rating, setRating] = useState<SelfRating>('B');
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!name.trim()) return;
-    await attempt(async () => {
-      await api.addPlayer({ name, selfRating: rating }, false);
-      notify(`Added ${name.trim()}`, 'good');
-      setName('');
-    });
-  };
+/** Always available: opens the new-player form. */
+function AddPlayer({ here }: { here: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [checkIn, setCheckIn] = useState(false);
   return (
-    <form className="inline" onSubmit={submit}>
-      <input className="input" placeholder="New player's name" value={name} onChange={(e) => setName(e.target.value)} />
-      <select className="input" value={rating} onChange={(e) => setRating(e.target.value as SelfRating)}>
-        <option value="A">A</option>
-        <option value="B">B</option>
-        <option value="C">C</option>
-      </select>
-      <button type="submit" className="btn" disabled={!name.trim()}>
-        Add player
+    <>
+      <button type="button" className="btn primary" onClick={() => setOpen(true)}>
+        + Add player
       </button>
-    </form>
+      {open && (
+        <Modal onClose={() => setOpen(false)}>
+          <h2>Add a player</h2>
+          <p>Grades you set here count as confirmed.</p>
+          <PlayerForm
+            mode="organiser"
+            submitLabel="Add player"
+            onCancel={() => setOpen(false)}
+            onSubmit={(player) =>
+              attempt(async () => {
+                await api.addPlayer(player, here && checkIn);
+                notify(`Added ${player.name.trim()}${here && checkIn ? ' and checked them in' : ''}`, 'good');
+                setOpen(false);
+              }).then(() => undefined)
+            }
+            extra={
+              here && (
+                <label className="check-label">
+                  <input type="checkbox" className="check" checked={checkIn} onChange={(e) => setCheckIn(e.target.checked)} />
+                  Check them in for tonight too
+                </label>
+              )
+            }
+          />
+        </Modal>
+      )}
+    </>
   );
 }

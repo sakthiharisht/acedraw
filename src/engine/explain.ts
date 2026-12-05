@@ -154,7 +154,12 @@ export function explainCourt(ctx: ExplainContext, kind: CourtKind, teams: [numbe
         warnings.push({
           code: 'doubles-format',
           severity: 'amber',
-          message: `${name(p)} asked for ${wish === 'mixed' ? 'mixed' : "men's or ladies'"} doubles`,
+          message:
+            wish === 'mixed'
+              ? `${name(p)} would like mixed doubles`
+              : format === 'mixed'
+                ? `${name(p)} would rather not play mixed doubles`
+                : `${name(p)} would rather play men's or women's doubles`,
           players: [id(p)],
         });
       }

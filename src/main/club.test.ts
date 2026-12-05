@@ -152,6 +152,52 @@ describe('a club night', () => {
     expect(after.courts.flatMap((c) => c.teams.flat())).not.toContain(court.teams[0][0]);
   });
 
+  it('moves a match to a free court, and keeps it there on redraw', () => {
+    const { club } = setup();
+    addPlayers(club, 4);
+    club.makeDraft();
+    const before = club.getState().draft!;
+    expect(before.courts.map((c) => c.courtId)).toEqual(['court-1']);
+    club.moveMatch('court-1', 'court-4');
+    const moved = club.getState().draft!;
+    expect(moved.courts.map((c) => c.courtId)).toEqual(['court-4']);
+    expect(moved.courts[0]!.teams).toEqual(before.courts[0]!.teams);
+    expect(moved.courts[0]!.courtName).toBe('Court 4');
+    expect(moved.editedCourts).toEqual(['court-4']);
+    club.makeDraft(true);
+    expect(club.getState().draft!.courts.map((c) => c.courtId)).toEqual(['court-4']);
+  });
+
+  it('swaps two matches between courts, carrying the lock with the match', () => {
+    const { club } = setup();
+    addPlayers(club, 8);
+    club.makeDraft();
+    const [one, two] = club.getState().draft!.courts;
+    club.toggleCourtLock(one!.courtId);
+    club.moveMatch(one!.courtId, two!.courtId);
+    const draft = club.getState().draft!;
+    const on = (id: string) => draft.courts.find((c) => c.courtId === id)!;
+    expect(on(two!.courtId).teams).toEqual(one!.teams);
+    expect(on(one!.courtId).teams).toEqual(two!.teams);
+    expect(draft.lockedCourts).toEqual([two!.courtId]);
+    expect(on(two!.courtId).locked).toBe(true);
+  });
+
+  it('will not move a match to a court that is unavailable', () => {
+    const { club } = setup();
+    addPlayers(club, 4);
+    club.makeDraft();
+    club.setCourtAvailable('court-2', false);
+    expect(() => club.moveMatch('court-1', 'court-2')).toThrow(/not available/);
+  });
+
+  it('lets an organiser add a player with a confirmed grade', () => {
+    const { club } = setup();
+    const p = club.addPlayer({ name: 'Ana Tui', selfRating: 'A', level: 9 }, false);
+    expect(p.level).toBe(9);
+    expect(p.provisional).toBe(false);
+  });
+
   it('stops using a court the organiser marks unavailable', () => {
     const { club } = setup();
     addPlayers(club, 24);

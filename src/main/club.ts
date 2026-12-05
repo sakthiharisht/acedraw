@@ -190,6 +190,34 @@ export class ClubService {
     this.changed();
   }
 
+  /**
+   * Moves the match on one court to another. If the other court has a match,
+   * the two swap courts. Locks and hand edits move with the match.
+   */
+  moveMatch(from: CourtId, to: CourtId): void {
+    if (from === to) return;
+    const draft = this.requireDraft();
+    const input = this.drawInput();
+    if (!input.courts.some((c) => c.id === to)) throw new Error('That court is not available');
+    const layout = toLayout(draft.result);
+    const moving = layout.courts.find((c) => c.courtId === from);
+    if (!moving) throw new Error('There is no match on that court');
+    const other = layout.courts.find((c) => c.courtId === to);
+    moving.courtId = to;
+    if (other) other.courtId = from;
+    for (const set of [draft.locked, draft.edited]) {
+      const hadFrom = set.delete(from);
+      const hadTo = set.delete(to);
+      if (hadFrom) set.add(to);
+      if (hadTo) set.add(from);
+    }
+    draft.edited.add(to);
+    if (other) draft.edited.add(from);
+    draft.result = this.markLocks(evaluateDraw(input, layout), draft.locked);
+    draft.swaps += 1;
+    this.changed();
+  }
+
   toggleCourtLock(courtId: CourtId): void {
     const draft = this.requireDraft();
     if (draft.locked.has(courtId)) draft.locked.delete(courtId);

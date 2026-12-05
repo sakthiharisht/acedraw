@@ -1,5 +1,5 @@
 import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, screen, shell } from 'electron';
 import { ACTION_NAMES, CHANNELS, type ActionName, type ClubActions } from '../shared/api';
 import { backup } from './backup';
@@ -11,8 +11,28 @@ import { ClubRepo } from './db/repo';
 // The board rings the bell without anyone touching it first.
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
-const dataDir = process.env.ACEDRAW_DATA_DIR ?? app.getPath('userData');
+// Screenshots must work even when other windows cover ours.
+if (process.env.ACEDRAW_CAPTURE_DIR) {
+  app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+  app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+  app.commandLine.appendSwitch('disable-renderer-backgrounding');
+}
+
+// A separate data folder (for trying things out) gets everything, including
+// the browser caches, so it never touches the club's real data or a running copy.
+if (process.env.ACEDRAW_DATA_DIR) app.setPath('userData', resolve(process.env.ACEDRAW_DATA_DIR));
+const dataDir = app.getPath('userData');
 const windows = new Set<BrowserWindow>();
+
+// One copy at a time per data folder: opening AceDraw again brings the running copy forward.
+if (!app.requestSingleInstanceLock()) app.exit(0);
+app.on('second-instance', () => {
+  const win = [...windows].find((w) => !w.isDestroyed() && w.getTitle() === 'AceDraw') ?? [...windows][0];
+  if (win) {
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  }
+});
 
 function createWindow(view: 'main' | 'board'): BrowserWindow {
   const displays = screen.getAllDisplays();
@@ -74,6 +94,7 @@ async function start(): Promise<void> {
     setCourtAvailable: (id, available) => club.setCourtAvailable(id, available),
     makeDraft: (keepEdits) => club.makeDraft(keepEdits),
     swapPlayers: (a, b) => club.swapPlayers(a, b),
+    moveMatch: (from, to) => club.moveMatch(from, to),
     toggleCourtLock: (id) => club.toggleCourtLock(id),
     fixCourt: (id) => club.fixCourt(id),
     publish: () => club.publish(),

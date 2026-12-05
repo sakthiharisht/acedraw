@@ -1,9 +1,9 @@
-import { useMemo, useState, type FormEvent } from 'react';
-import type { Gender } from '../../../engine/types';
-import type { ClubState, Feedback, SelfRating, StoredPlayer } from '../../../shared/types';
+import { useMemo, useState } from 'react';
+import type { ClubState, Feedback, StoredPlayer } from '../../../shared/types';
 import { api, useNow } from '../api';
 import { Modal } from '../components/Modal';
 import { Grade } from '../components/Player';
+import { PlayerForm } from '../components/PlayerForm';
 import { attempt, notify } from '../components/toast';
 import { clock, nameMatches } from '../format';
 
@@ -187,92 +187,25 @@ function LeaveDialog({ player, onClose }: { player: StoredPlayer; onClose: () =>
   );
 }
 
-const RATINGS: { rating: SelfRating; label: string }[] = [
-  { rating: 'A', label: 'Strong club or interclub player' },
-  { rating: 'B', label: 'Regular club player' },
-  { rating: 'C', label: 'Newer, or getting back into it' },
-];
-
 function AddYourself({ initialName, onClose, onAdded }: { initialName: string; onClose: () => void; onAdded: () => void }) {
-  const [name, setName] = useState(initialName.trim().replace(/\b\w/g, (c) => c.toUpperCase()));
-  const [rating, setRating] = useState<SelfRating | null>(null);
-  const [gender, setGender] = useState<Gender | undefined>();
-  const [stronger, setStronger] = useState(true);
-  const [weaker, setWeaker] = useState(true);
-  const [singles, setSingles] = useState(false);
-
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!name.trim() || !rating) return;
-    await attempt(async () => {
-      await api.addPlayer(
-        {
-          name,
-          selfRating: rating,
-          ...(gender ? { gender } : {}),
-          preferences: { playWithStronger: stronger, playWithWeaker: weaker, singles },
-        },
-        true,
-      );
-      notify(`Welcome to the club, ${name.trim().split(/\s+/)[0]}! You're checked in.`, 'good');
-      onAdded();
-      onClose();
-    });
-  };
-
   return (
     <Modal onClose={onClose}>
-      <form onSubmit={submit}>
-        <h2>Welcome!</h2>
-        <p>Add yourself once and you'll be on the list from now on.</p>
-        <label className="field">
-          <span>Your name</span>
-          <input className="input large" value={name} autoFocus onChange={(e) => setName(e.target.value)} placeholder="First and last name" />
-        </label>
-        <div className="field">
-          <span>How would you rate yourself?</span>
-          <div className="choices">
-            {RATINGS.map((r) => (
-              <button key={r.rating} type="button" className={`choice ${rating === r.rating ? 'on' : ''}`} onClick={() => setRating(r.rating)}>
-                <span className="letter-big">{r.rating}</span>
-                <small>{r.label}</small>
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="field">
-          <span>I'm happy to play</span>
-          <div className="toggle-row">
-            <button type="button" className={`toggle ${stronger ? 'on' : ''}`} onClick={() => setStronger(!stronger)}>
-              with stronger players
-            </button>
-            <button type="button" className={`toggle ${weaker ? 'on' : ''}`} onClick={() => setWeaker(!weaker)}>
-              with newer players
-            </button>
-            <button type="button" className={`toggle ${singles ? 'on' : ''}`} onClick={() => setSingles(!singles)}>
-              singles if a court is free
-            </button>
-          </div>
-        </div>
-        <div className="field">
-          <span>For mixed doubles (optional)</span>
-          <div className="toggle-row">
-            {(['female', 'male'] as const).map((g) => (
-              <button key={g} type="button" className={`toggle ${gender === g ? 'on' : ''}`} onClick={() => setGender(gender === g ? undefined : g)}>
-                {g === 'female' ? 'Woman' : 'Man'}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="dialog-actions">
-          <button type="button" className="btn ghost" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" className="btn primary big" disabled={!name.trim() || !rating}>
-            Add me and check in
-          </button>
-        </div>
-      </form>
+      <h2>Welcome!</h2>
+      <p>Add yourself once and you'll be on the list from now on.</p>
+      <PlayerForm
+        mode="kiosk"
+        initialName={initialName}
+        submitLabel="Add me and check in"
+        onCancel={onClose}
+        onSubmit={(player) =>
+          attempt(async () => {
+            await api.addPlayer(player, true);
+            notify(`Welcome to the club, ${player.name.trim().split(/\s+/)[0]}! You're checked in.`, 'good');
+            onAdded();
+            onClose();
+          }).then(() => undefined)
+        }
+      />
     </Modal>
   );
 }

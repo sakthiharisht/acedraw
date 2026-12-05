@@ -555,7 +555,7 @@ button {
   background: var(--card);
   border-radius: 16px;
   padding: 28px;
-  width: min(560px, 92vw);
+  width: min(620px, 94vw);
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25);
 }
 
@@ -1262,4 +1262,147 @@ table.roster {
   100% {
     opacity: 0;
   }
+}
+
+/* Drag and drop on the organiser desk */
+
+.chip.draggable {
+  cursor: grab;
+  touch-action: none;
+}
+
+.chip.lifted,
+.court.lifted {
+  opacity: 0.35;
+}
+
+.chip.drop-over {
+  border-color: var(--green);
+  background: var(--green-soft);
+  box-shadow: 0 0 0 3px var(--green);
+}
+
+.court.drop-over {
+  outline: 3px dashed var(--green);
+  outline-offset: 3px;
+  background: var(--green-soft);
+}
+
+.court.free.drop-over {
+  color: var(--green);
+}
+
+.court-head {
+  cursor: grab;
+  touch-action: none;
+  margin: -6px -8px 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+}
+
+.court-head:hover {
+  background: #f6f4ef;
+}
+
+.grip {
+  color: var(--ink-3);
+  font-size: 18px;
+  line-height: 1;
+}
+
+.court-name {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: 700 18px var(--display);
+  padding: 2px 8px;
+  margin-left: -4px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.court-name .caret {
+  width: 10px;
+  height: 6px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%237d8781' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat center;
+}
+
+/* The real menu sits invisibly over the name, so clicking the name opens it. */
+.court-name select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 15px;
+}
+
+.court-name:hover,
+.court-name:focus-within {
+  border-color: var(--line-2);
+  background: #fff;
+}
+
+.drag-ghost {
+  position: fixed;
+  z-index: 30;
+  transform: translate(14px, 10px);
+  pointer-events: none;
+  background: var(--ink);
+  color: #fff;
+  font-weight: 600;
+  padding: 8px 12px;
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+  white-space: nowrap;
+}
+
+/* Player form */
+
+.grade-grid {
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  gap: 6px;
+}
+
+.grade-grid .choice {
+  padding: 10px 0;
+  font: 600 16px var(--display);
+}
+
+.field-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.help {
+  color: var(--ink-3);
+  font-size: 13px;
+  margin-top: -2px;
+}
+
+.field-note {
+  margin: -6px 0 14px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--amber-soft);
+  color: #6f4a05;
+  font-size: 13px;
+}
+
+.field-error {
+  color: var(--red);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.check-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  margin-top: 4px;
 }

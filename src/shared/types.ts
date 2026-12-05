@@ -26,6 +26,8 @@ export interface NewPlayer {
   name: string;
   /** New players rate themselves A, B or C; organisers refine it later. */
   selfRating: SelfRating;
+  /** A grade set by an organiser (A1 = 9 to C3 = 1). The player starts confirmed. */
+  level?: number;
   gender?: Player['gender'];
   preferences?: Partial<PlayerPreferences>;
   wtnDoubles?: number | null;
