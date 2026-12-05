@@ -135,6 +135,7 @@ for (let week = Number(values.weeks); week >= 1; week--) {
           sittingOut: draw.sittingOut,
           engineDraft: { courts: draw.courts.map((c) => ({ courtId: c.courtId, teams: c.teams })), sittingOut: draw.sittingOut },
           swaps: random() < 0.3 ? 1 : 0,
+          startedAt: published,
           endsAt,
         },
         published,

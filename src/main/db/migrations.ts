@@ -96,4 +96,11 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX sessions_by_date ON sessions(date);
   CREATE INDEX matches_by_round ON matches(round_id);
   `,
+  // Publishing a round and starting its timer are separate steps: players
+  // walk to their courts first. Rounds from before this started at publish.
+  // While started_at is NULL, ends_at holds nothing meaningful.
+  `
+  ALTER TABLE rounds ADD COLUMN started_at TEXT;
+  UPDATE rounds SET started_at = published_at;
+  `,
 ];

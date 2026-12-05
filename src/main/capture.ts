@@ -33,6 +33,7 @@ export async function runCapture(club: ClubService, main: BrowserWindow, board: 
   for (const p of club.getState().players.slice(0, 23)) club.checkIn(p.id);
   club.makeDraft();
   club.publish();
+  club.startRound();
   await Promise.all([loaded(main), loaded(board)]);
   await wait(1000);
 
@@ -89,6 +90,15 @@ export async function runCapture(club: ClubService, main: BrowserWindow, board: 
   // Check-in
   await go('checkin');
   await shot(main, '01-checkin');
+  // Jump to a letter, then tap a name: the list stays where it is.
+  await run(`[...document.querySelectorAll('.letter:not(:disabled)')].at(-4).click()`);
+  await shot(main, '01a-checkin-letter');
+  await run(`document.querySelector('.letter.active').textContent`).then((letter: string) =>
+    run(`document.querySelector('[data-letter="${letter}"] .result:not(.here)')?.click()`),
+  );
+  await shot(main, '01b-checkin-tapped', 250);
+  await click('.toast-action');
+  await shot(main, '01c-checkin-undone');
   await type('.search', 'b');
   await shot(main, '02-checkin-search');
   await type('.search', 'Zara');
@@ -130,6 +140,14 @@ export async function runCapture(club: ClubService, main: BrowserWindow, board: 
   club.endRound();
   await shot(board, '16-board-bell', 900);
   await shot(board, '17-board-after-bell', 6500);
+
+  // Publish round 2: it goes on the board, and the timer waits for the organiser.
+  await go('desk');
+  await click('.desk-bar .btn.primary.big');
+  await shot(main, '17a-desk-published');
+  await shot(board, '17b-board-walk-on', 0);
+  await click('.now-strip .btn.start');
+  await shot(main, '17c-desk-timer-started');
 
   // A quiet night: four players land on Court 1; move them to Court 3.
   club.endSession();

@@ -66,8 +66,10 @@ export interface PublishedRound {
   id: string;
   number: number;
   publishedAt: string;
-  /** When the timer rings, as an ISO time. */
-  endsAt: string;
+  /** When the organiser started the timer; null while players head to their courts. */
+  startedAt: string | null;
+  /** When the timer rings, as an ISO time; null until the timer starts. */
+  endsAt: string | null;
   endedAt: string | null;
   courts: PublishedCourt[];
   sittingOut: PlayerId[];

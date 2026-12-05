@@ -6,6 +6,13 @@ interface Toast {
   id: number;
   message: string;
   tone: Tone;
+  action?: ToastAction;
+}
+
+/** A button on the message, such as Undo. */
+export interface ToastAction {
+  label: string;
+  run: () => void;
 }
 
 let toasts: Toast[] = [];
@@ -16,15 +23,17 @@ function emit() {
   for (const l of listeners) l(toasts);
 }
 
-/** Shows a short message at the bottom of the screen. */
-export function notify(message: string, tone: Tone = 'info'): void {
-  const toast = { id: nextId++, message, tone };
+function dismiss(id: number) {
+  toasts = toasts.filter((t) => t.id !== id);
+  emit();
+}
+
+/** Shows a short message at the bottom of the screen, with an optional button. */
+export function notify(message: string, tone: Tone = 'info', action?: ToastAction): void {
+  const toast: Toast = { id: nextId++, message, tone, action };
   toasts = [...toasts, toast].slice(-3);
   emit();
-  setTimeout(() => {
-    toasts = toasts.filter((t) => t.id !== toast.id);
-    emit();
-  }, tone === 'error' ? 6000 : 3500);
+  setTimeout(() => dismiss(toast.id), action ? 8000 : tone === 'error' ? 6000 : 3500);
 }
 
 /** Runs an action and shows any error it throws. */
@@ -48,6 +57,18 @@ export function Toasts() {
       {list.map((t) => (
         <div key={t.id} className={`toast ${t.tone}`}>
           {t.message}
+          {t.action && (
+            <button
+              type="button"
+              className="toast-action"
+              onClick={() => {
+                dismiss(t.id);
+                t.action!.run();
+              }}
+            >
+              {t.action.label}
+            </button>
+          )}
         </div>
       ))}
     </div>

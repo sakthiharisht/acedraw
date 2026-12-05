@@ -65,7 +65,7 @@ export function Desk({ state }: { state: ClubState }) {
     setConfirmPublish(false);
     await attempt(async () => {
       await api.publish();
-      notify(`Round ${nextNumber} is on the board. ${state.roundMinutes} minutes on the clock.`, 'good');
+      notify(`Round ${nextNumber} is on the board. Start the timer once everyone is on court.`, 'good');
     });
   };
 
@@ -108,7 +108,7 @@ export function Desk({ state }: { state: ClubState }) {
               Start over
             </button>
             <button type="button" className="btn primary big" disabled={draft.courts.length === 0} onClick={() => void publish()}>
-              Publish round {nextNumber} · start {state.roundMinutes} min timer
+              Publish round {nextNumber} to the board
             </button>
           </>
         ) : (
@@ -216,17 +216,29 @@ export function Desk({ state }: { state: ClubState }) {
       {confirmEnd && <EndNight onClose={() => setConfirmEnd(false)} />}
       {confirmPublish && state.current && (
         <Modal onClose={() => setConfirmPublish(false)}>
-          <h2>Round {state.current.number} is still on</h2>
-          <p>
-            Publishing now ends round {state.current.number} early and puts round {nextNumber} on the board. Usually you'd
-            wait for the bell.
-          </p>
+          {state.current.startedAt ? (
+            <>
+              <h2>Round {state.current.number} is still on</h2>
+              <p>
+                Publishing now ends round {state.current.number} early and puts round {nextNumber} on the board. Usually
+                you'd wait for the bell.
+              </p>
+            </>
+          ) : (
+            <>
+              <h2>Round {state.current.number} hasn't started yet</h2>
+              <p>
+                Round {state.current.number} is on the board, but its timer hasn't started. Publishing now takes it down and
+                puts round {nextNumber} up instead.
+              </p>
+            </>
+          )}
           <div className="dialog-actions">
             <button type="button" className="btn ghost" onClick={() => setConfirmPublish(false)}>
-              Wait for the bell
+              {state.current.startedAt ? 'Wait for the bell' : `Keep round ${state.current.number}`}
             </button>
             <button type="button" className="btn primary" onClick={() => void publish(true)}>
-              Publish now
+              Publish round {nextNumber}
             </button>
           </div>
         </Modal>
@@ -368,18 +380,25 @@ function CurrentRound({ state, onEndNight }: { state: ClubState; onEndNight: () 
           <strong>Round {round.number}</strong>
           {round.endedAt ? (
             <span className="num">finished</span>
-          ) : (
+          ) : round.endsAt ? (
             <>
               <span className="num">{clock(Date.parse(round.endsAt) - now)}</span>
               <span>left on court</span>
             </>
+          ) : (
+            <span>is on the board. Start the timer once everyone is on court.</span>
           )}
         </>
       ) : (
         <span>No round on court yet. {state.present.length} checked in.</span>
       )}
       <span style={{ flex: 1 }} />
-      {round && !round.endedAt && (
+      {round && !round.endedAt && !round.endsAt && (
+        <button type="button" className="btn start" onClick={() => void attempt(() => api.startRound())}>
+          Start the {state.roundMinutes} min timer
+        </button>
+      )}
+      {round && !round.endedAt && round.endsAt && (
         <button type="button" className="btn small" onClick={() => void attempt(() => api.endRound())}>
           Ring the bell now
         </button>

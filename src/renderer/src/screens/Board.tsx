@@ -47,8 +47,10 @@ export function Board({ state }: { state: ClubState }) {
     );
   }
 
-  const left = Date.parse(round.endsAt) - now;
-  const finished = round.endedAt !== null || left <= 0;
+  // Published but not started: players are walking to their courts.
+  const started = round.endsAt !== null;
+  const left = round.endsAt ? Date.parse(round.endsAt) - now : 0;
+  const finished = round.endedAt !== null || (started && left <= 0);
   const byCourt = new Map(round.courts.map((c) => [c.courtId, c]));
   const shown = state.courts.filter((c) => byCourt.has(c.id) || c.available);
 
@@ -62,11 +64,19 @@ export function Board({ state }: { state: ClubState }) {
             {!logo && <div className="board-club">{state.clubName}</div>}
           </div>
         </div>
-        <div className={`board-clock ${finished ? 'time' : ''}`}>{finished ? 'TIME' : clock(left)}</div>
+        {finished ? (
+          <div className="board-clock time">TIME</div>
+        ) : started ? (
+          <div className="board-clock">{clock(left)}</div>
+        ) : (
+          <div className="board-clock waiting">Head to your court</div>
+        )}
         <div className="board-ends">
           {finished
             ? 'Next round coming up'
-            : `Ends ${new Date(round.endsAt).toLocaleTimeString('en-NZ', { hour: 'numeric', minute: '2-digit' })}`}
+            : round.endsAt
+              ? `Ends ${new Date(round.endsAt).toLocaleTimeString('en-NZ', { hour: 'numeric', minute: '2-digit' })}`
+              : `${state.roundMinutes} minutes, starting soon`}
         </div>
       </header>
 

@@ -119,6 +119,7 @@ async function start(): Promise<void> {
     getState: () => club.getState(),
     checkIn: (id) => club.checkIn(id),
     checkOut: (id, feedback) => club.checkOut(id, feedback),
+    undoCheckIn: (id) => club.undoCheckIn(id),
     addPlayer: (input, checkIn) => club.addPlayer(input, checkIn),
     updatePlayer: (id, changes) => club.updatePlayer(id, changes),
     addDemoPlayers: (count) => club.addDemoPlayers(count),
@@ -129,6 +130,7 @@ async function start(): Promise<void> {
     toggleCourtLock: (id) => club.toggleCourtLock(id),
     fixCourt: (id) => club.fixCourt(id),
     publish: () => club.publish(),
+    startRound: () => club.startRound(),
     endRound: () => club.endRound(),
     endSession: () => {
       club.endSession();

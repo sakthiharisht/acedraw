@@ -12,8 +12,8 @@ Phase 1, in testing on the `alpha` branch: draw engine, club database, check-in,
 
 ## Screens
 
-- **Check in**: players find their name (type it or tap the first letter) or add themselves with an A, B or C rating. Leaving asks how their games were.
-- **Organiser** (PIN): the next round's draw. Drag a player onto another (or tap two) to swap them, and drag a court's top bar to move the whole match to another court; warnings update as you go. Lock a court to keep it when you redraw, or press Fix to make the single best swap for a court. Publish puts it on the board and starts the timer.
+- **Check in**: everyone on the club list, A to Z. Players tap their name to check in; the letters jump down the list and typing narrows it. The screen stays where it is after a check-in (and goes back to the top after a minute without use), and the welcome message has an Undo for a wrong tap. New players add themselves with an A, B or C rating. Leaving asks how their games were.
+- **Organiser** (PIN): the next round's draw. Drag a player onto another (or tap two) to swap them, and drag a court's top bar to move the whole match to another court; warnings update as you go. Lock a court to keep it when you redraw, or press Fix to make the single best swap for a court. Publish puts the draw on the board, where it says "Head to your court"; once everyone is on court, press **Start the timer** and the countdown begins.
 - **Players** (PIN): confirm grades (A1 to C3), preferences, WTN and notes.
 - **Settings** (PIN): club name, club logo, colours, round length and the organiser PIN.
 - **Board**: what the players see. Shows the courts, the countdown and who's sitting out, and rings the bell when time is up.

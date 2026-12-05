@@ -130,6 +130,13 @@ function RoundPill({ state }: { state: ClubState }) {
       </span>
     );
   }
+  if (!round.endsAt) {
+    return (
+      <span className="round-pill" title="On the board. Start the timer on the Organiser screen once everyone is on court.">
+        Round {round.number} <span className="num">not started</span>
+      </span>
+    );
+  }
   return (
     <span className="round-pill">
       <span className="dot" />

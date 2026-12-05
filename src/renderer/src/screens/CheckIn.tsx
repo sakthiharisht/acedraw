@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { PlayerId } from '../../../engine/types';
 import type { ClubState, Feedback, StoredPlayer } from '../../../shared/types';
 import { api, useNow } from '../api';
 import { Modal } from '../components/Modal';
@@ -8,30 +9,96 @@ import { attempt, notify } from '../components/toast';
 import { clock, nameMatches } from '../format';
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
-const firstName = (p: StoredPlayer) => p.name.split(/\s+/)[0] ?? p.name;
+/** After this long with nobody touching the screen, the search clears and the list goes back to the top. */
+const IDLE_RESET_MS = 60_000;
 
-/** The kiosk: players find their name and check in, or add themselves. */
+const firstName = (p: StoredPlayer) => p.name.split(/\s+/)[0] ?? p.name;
+const byName = (a: StoredPlayer, b: StoredPlayer) => a.name.localeCompare(b.name, 'en-NZ', { sensitivity: 'base' });
+/** The letter a name is filed under: its first letter without accents, or # for anything else. */
+const fileUnder = (name: string) => {
+  const first = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').charAt(0).toUpperCase();
+  return LETTERS.includes(first) ? first : '#';
+};
+
+/** The kiosk: everyone on the club list, A to Z. Players tap their name to check in, or add themselves. */
 export function CheckIn({ state }: { state: ClubState }) {
   const [query, setQuery] = useState('');
-  const [letter, setLetter] = useState<string | null>(null);
   const [leaving, setLeaving] = useState<StoredPlayer | null>(null);
   const [adding, setAdding] = useState(false);
+  const [justIn, setJustIn] = useState<PlayerId | null>(null);
+  const [jumpTo, setJumpTo] = useState<string | null>(null);
+  const [atLetter, setAtLetter] = useState<string | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLInputElement>(null);
 
   const present = useMemo(() => new Set(state.present), [state.present]);
-  const active = useMemo(() => state.players.filter((p) => p.active), [state.players]);
+  const active = useMemo(() => state.players.filter((p) => p.active).sort(byName), [state.players]);
   const byId = useMemo(() => new Map(state.players.map((p) => [p.id, p])), [state.players]);
-  const startsWith = (p: StoredPlayer, l: string) => p.name.split(/\s+/).some((w) => w.toUpperCase().startsWith(l));
-  const usedLetters = useMemo(() => new Set(LETTERS.filter((l) => active.some((p) => startsWith(p, l)))), [active]);
+  const usedLetters = useMemo(() => new Set(active.map((p) => fileUnder(p.name))), [active]);
 
-  const results = query.trim()
-    ? active.filter((p) => nameMatches(p.name, query))
-    : letter
-      ? active.filter((p) => startsWith(p, letter))
-      : [];
+  const searching = query.trim() !== '';
+  const shown = searching ? active.filter((p) => nameMatches(p.name, query)) : active;
+  const groups = useMemo(() => {
+    const out: { letter: string; players: StoredPlayer[] }[] = [];
+    for (const p of shown) {
+      const letter = fileUnder(p.name);
+      const last = out[out.length - 1];
+      if (last?.letter === letter) last.players.push(p);
+      else out.push({ letter, players: [p] });
+    }
+    return out;
+  }, [shown]);
 
-  const reset = () => {
+  // Tapping a letter scrolls to it; the list itself never changes.
+  useEffect(() => {
+    if (!jumpTo || !list.current) return;
+    const section = list.current.querySelector<HTMLElement>(`[data-letter="${jumpTo}"]`);
+    if (section) list.current.scrollTop = section.offsetTop;
+    setAtLetter(jumpTo);
+    setJumpTo(null);
+  }, [jumpTo, groups]);
+
+  // A kiosk: once nobody has touched it for a while, it starts fresh for the next arrival.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const arm = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        setQuery('');
+        setAtLetter(null);
+        list.current?.scrollTo({ top: 0 });
+      }, IDLE_RESET_MS);
+    };
+    arm();
+    const events = ['pointerdown', 'keydown', 'wheel'] as const;
+    for (const e of events) window.addEventListener(e, arm, { passive: true });
+    return () => {
+      clearTimeout(timer);
+      for (const e of events) window.removeEventListener(e, arm);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!justIn) return;
+    const timer = setTimeout(() => setJustIn(null), 2500);
+    return () => clearTimeout(timer);
+  }, [justIn]);
+
+  const jump = (letter: string) => {
     setQuery('');
-    setLetter(null);
+    setJumpTo(letter);
+  };
+
+  /** Keeps the letter strip in step with the list as it scrolls. */
+  const onScroll = () => {
+    const el = list.current;
+    if (!el) return;
+    let current: string | null = null;
+    for (const section of el.querySelectorAll<HTMLElement>('[data-letter]')) {
+      if (section.offsetTop <= el.scrollTop + 8) current = section.dataset.letter ?? null;
+      else break;
+    }
+    setAtLetter(el.scrollTop > 0 ? current : null);
   };
 
   const checkIn = async (player: StoredPlayer) => {
@@ -41,63 +108,99 @@ export function CheckIn({ state }: { state: ClubState }) {
     }
     await attempt(async () => {
       await api.checkIn(player.id);
-      notify(`Welcome, ${firstName(player)}! You're checked in.`, 'good');
-      reset();
+      setJustIn(player.id);
+      notify(`Welcome, ${firstName(player)}! You're checked in.`, 'good', {
+        label: 'Undo',
+        run: () =>
+          void attempt(async () => {
+            await api.undoCheckIn(player.id);
+            notify(`${firstName(player)} is no longer checked in`);
+          }),
+      });
     });
   };
 
   return (
     <div className="checkin">
       <section className="checkin-main">
-        <h1>Find your name</h1>
-        <input
-          className="search"
-          placeholder="Start typing your name…"
-          value={query}
-          autoFocus
-          onChange={(e) => {
-            setQuery(e.target.value);
-            setLetter(null);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && results.length === 1) void checkIn(results[0]!);
-            if (e.key === 'Escape') reset();
-          }}
-        />
-        <div className="letters">
+        <div className="checkin-head">
+          <h1>Tap your name to check in</h1>
+          <button type="button" className="btn primary" onClick={() => setAdding(true)}>
+            New here? Add yourself
+          </button>
+        </div>
+        <div className="search-wrap">
+          <input
+            ref={search}
+            className="search"
+            placeholder="Or type your name…"
+            value={query}
+            autoFocus
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && shown.length === 1) {
+                void checkIn(shown[0]!);
+                // Typing straight away replaces the name, ready for the next person.
+                e.currentTarget.select();
+              }
+              if (e.key === 'Escape') setQuery('');
+            }}
+          />
+          {searching && (
+            <button
+              type="button"
+              className="search-clear"
+              aria-label="Clear the search"
+              onClick={() => {
+                setQuery('');
+                search.current?.focus();
+              }}
+            >
+              ×
+            </button>
+          )}
+        </div>
+        <div className="letters" aria-label="Jump to a letter">
           {LETTERS.map((l) => (
             <button
               key={l}
               type="button"
-              className={`letter ${letter === l ? 'active' : ''}`}
+              className={`letter ${!searching && atLetter === l ? 'active' : ''}`}
               disabled={!usedLetters.has(l)}
-              onClick={() => {
-                setQuery('');
-                setLetter(letter === l ? null : l);
-              }}
+              onClick={() => jump(l)}
             >
               {l}
             </button>
           ))}
         </div>
 
-        {results.length > 0 ? (
-          <div className="results">
-            {results.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                className={`result ${present.has(p.id) ? 'here' : ''}`}
-                onClick={() => void checkIn(p)}
-              >
-                <span className="name">{p.name}</span>
-                {present.has(p.id) ? <span className="here-tag">Here · tap to leave</span> : <Grade player={p} />}
-              </button>
+        {shown.length > 0 ? (
+          <div className="roster" ref={list} onScroll={onScroll}>
+            {groups.map((g) => (
+              <section key={g.letter} className="roster-group" data-letter={g.letter}>
+                <h2 className="roster-letter">{g.letter}</h2>
+                <div className="results">
+                  {g.players.map((p) => {
+                    const here = present.has(p.id);
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        className={`result ${here ? 'here' : ''} ${justIn === p.id ? 'just-in' : ''}`}
+                        onClick={() => void checkIn(p)}
+                      >
+                        <span className="name">{p.name}</span>
+                        {here ? <span className="here-tag">✓ Here</span> : <Grade player={p} />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
             ))}
           </div>
         ) : (
           <div className="prompt">
-            {query.trim() ? <div>No one called “{query.trim()}” yet.</div> : <div>Type your name or tap the first letter of it.</div>}
+            {searching ? <div>No one called “{query.trim()}” yet.</div> : <div>No one on the club list yet.</div>}
             <button type="button" className="btn big primary" onClick={() => setAdding(true)}>
               New to club night? Add yourself
             </button>
@@ -129,7 +232,7 @@ export function CheckIn({ state }: { state: ClubState }) {
       </aside>
 
       {leaving && <LeaveDialog player={leaving} onClose={() => setLeaving(null)} />}
-      {adding && <AddYourself initialName={query} onClose={() => setAdding(false)} onAdded={reset} />}
+      {adding && <AddYourself initialName={query.trim()} onClose={() => setAdding(false)} onAdded={() => setQuery('')} />}
     </div>
   );
 }
@@ -141,7 +244,8 @@ function RoundCard({ state }: { state: ClubState }) {
     <div className="card status-card">
       <h2 className="section-title">{round ? `Round ${round.number}` : 'Club night'}</h2>
       {!round && <div>The first round will be drawn soon.</div>}
-      {round && !round.endedAt && (
+      {round && !round.endedAt && !round.endsAt && <div>The draw is on the board. Head to your court; the timer starts once everyone is on.</div>}
+      {round && !round.endedAt && round.endsAt && (
         <>
           <div className="big-clock">{clock(Date.parse(round.endsAt) - now)}</div>
           <div className="muted">left in this round · check the board for your court</div>

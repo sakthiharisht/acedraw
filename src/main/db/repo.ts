@@ -165,6 +165,26 @@ export class ClubRepo {
       .run(now, feedback ?? null, sessionId, playerId);
   }
 
+  /**
+   * Removes a check-in made by mistake. Changes nothing and returns false if
+   * the player is already in a published round tonight.
+   */
+  removeCheckIn(sessionId: string, playerId: PlayerId): boolean {
+    const used = this.db
+      .prepare(
+        `SELECT 1 FROM rounds r
+         WHERE r.session_id = ?
+           AND (EXISTS (SELECT 1 FROM matches m JOIN match_players mp ON mp.match_id = m.id
+                        WHERE m.round_id = r.id AND mp.player_id = ?)
+                OR EXISTS (SELECT 1 FROM sit_outs s WHERE s.round_id = r.id AND s.player_id = ?))
+         LIMIT 1`,
+      )
+      .get(sessionId, playerId, playerId);
+    if (used) return false;
+    this.db.prepare('DELETE FROM attendance WHERE session_id = ? AND player_id = ?').run(sessionId, playerId);
+    return true;
+  }
+
   presentPlayerIds(sessionId: string): PlayerId[] {
     const rows = this.db
       .prepare('SELECT player_id FROM attendance WHERE session_id = ? AND checked_out_at IS NULL ORDER BY checked_in_at')
@@ -181,7 +201,9 @@ export class ClubRepo {
       sittingOut: PlayerId[];
       engineDraft: unknown;
       swaps: number;
-      endsAt: string;
+      /** Set for a round whose timer starts as it is published (past nights in test data). */
+      startedAt?: string;
+      endsAt?: string;
     },
     now: string,
   ): string {
@@ -193,10 +215,19 @@ export class ClubRepo {
       const roundId = randomUUID();
       this.db
         .prepare(
-          `INSERT INTO rounds (id, session_id, number, published_at, ends_at, engine_draft, swaps)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO rounds (id, session_id, number, published_at, started_at, ends_at, engine_draft, swaps)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .run(roundId, sessionId, (last.n ?? 0) + 1, now, round.endsAt, JSON.stringify(round.engineDraft), round.swaps);
+        .run(
+          roundId,
+          sessionId,
+          (last.n ?? 0) + 1,
+          now,
+          round.startedAt ?? null,
+          round.endsAt ?? now,
+          JSON.stringify(round.engineDraft),
+          round.swaps,
+        );
       const insertMatch = this.db.prepare('INSERT INTO matches (id, round_id, court_id, kind) VALUES (?, ?, ?, ?)');
       const insertPlayer = this.db.prepare('INSERT INTO match_players (match_id, player_id, team) VALUES (?, ?, ?)');
       for (const court of round.courts) {
@@ -208,6 +239,13 @@ export class ClubRepo {
       for (const p of round.sittingOut) insertSitOut.run(roundId, p);
       return roundId;
     });
+  }
+
+  /** Starts a published round's timer. Does nothing if it has started or ended. */
+  startRound(roundId: string, startedAt: string, endsAt: string): void {
+    this.db
+      .prepare('UPDATE rounds SET started_at = ?, ends_at = ? WHERE id = ? AND started_at IS NULL AND ended_at IS NULL')
+      .run(startedAt, endsAt, roundId);
   }
 
   endRound(roundId: string, now: string): void {
@@ -225,7 +263,8 @@ export class ClubRepo {
       id: row.id as string,
       number: row.number as number,
       publishedAt: row.published_at as string,
-      endsAt: row.ends_at as string,
+      startedAt: (row.started_at as string | null) ?? null,
+      endsAt: row.started_at ? (row.ends_at as string) : null,
       endedAt: (row.ended_at as string | null) ?? null,
       courts: matches.get(row.id as string) ?? [],
       sittingOut: sitOuts.get(row.id as string) ?? [],

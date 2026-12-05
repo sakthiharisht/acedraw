@@ -60,6 +60,28 @@ describe('check-in', () => {
     expect(club.getState().present).toEqual([ann!.id]);
   });
 
+  it('takes back a check-in tapped by mistake, leaving no record of it', () => {
+    const { club, repo } = setup();
+    const [ann, ben] = addPlayers(club, 2);
+    club.undoCheckIn(ben!.id);
+    expect(club.getState().present).toEqual([ann!.id]);
+    const rows = repo.db.prepare('SELECT player_id FROM attendance').all() as { player_id: string }[];
+    expect(rows.map((r) => r.player_id)).toEqual([ann!.id]);
+  });
+
+  it('checks out instead when undoing someone who has already played tonight', () => {
+    const { club, repo } = setup();
+    const players = addPlayers(club, 8);
+    club.makeDraft();
+    club.publish();
+    club.undoCheckIn(players[0]!.id);
+    expect(club.getState().present).not.toContain(players[0]!.id);
+    const row = repo.db.prepare('SELECT checked_out_at FROM attendance WHERE player_id = ?').get(players[0]!.id) as {
+      checked_out_at: string | null;
+    };
+    expect(row.checked_out_at).not.toBeNull();
+  });
+
   it('ends a session left open from an earlier day', () => {
     const { repo } = setup();
     repo.startSession('2026-12-01', '2026-12-01T05:00:00.000Z');
@@ -69,7 +91,7 @@ describe('check-in', () => {
 });
 
 describe('a club night', () => {
-  it('drafts, publishes, rings the bell and drafts the next round without repeats', () => {
+  it('drafts, publishes, starts the timer, rings the bell and drafts the next round without repeats', () => {
     const { club } = setup();
     addPlayers(club, 20);
     club.makeDraft();
@@ -81,7 +103,8 @@ describe('a club night', () => {
     expect(state.current?.number).toBe(1);
     expect(state.current?.courts).toHaveLength(5);
     expect(state.current?.courts[0]!.courtName).toBe('Court 1');
-    expect(Date.parse(state.current!.endsAt) - NIGHT.getTime()).toBe(20 * 60_000);
+    expect(state.current?.startedAt).toBeNull();
+    expect(state.current?.endsAt).toBeNull();
     expect(state.draft).not.toBeNull();
 
     const partners = (courts: { teams: string[][] }[]) =>
@@ -89,15 +112,42 @@ describe('a club night', () => {
     const round1 = new Set(partners(state.current!.courts));
     expect(partners(state.draft!.courts).filter((p) => round1.has(p))).toEqual([]);
 
+    // Players take a few minutes to reach their courts; nothing rings meanwhile.
     const bell = vi.fn();
     club.onBell(bell);
+    vi.advanceTimersByTime(30 * 60_000);
+    expect(bell).not.toHaveBeenCalled();
+    expect(club.getState().current?.endedAt).toBeNull();
+
+    club.startRound();
+    state = club.getState();
+    expect(state.current?.startedAt).toBe(new Date(NIGHT.getTime() + 30 * 60_000).toISOString());
+    expect(Date.parse(state.current!.endsAt!) - Date.parse(state.current!.startedAt!)).toBe(20 * 60_000);
+    club.startRound(); // a second press changes nothing
+    expect(club.getState().current?.startedAt).toBe(state.current?.startedAt);
     vi.advanceTimersByTime(20 * 60_000);
     expect(bell).toHaveBeenCalledOnce();
     state = club.getState();
     expect(state.current?.endedAt).not.toBeNull();
+    expect(() => club.startRound()).toThrow(/no round/);
 
     club.publish();
     expect(club.getState().current?.number).toBe(2);
+  });
+
+  it('keeps the timer running when the app restarts mid-round', () => {
+    const { club, repo } = setup();
+    addPlayers(club, 8);
+    club.makeDraft();
+    club.publish();
+    club.startRound();
+    club.dispose();
+    vi.advanceTimersByTime(5 * 60_000);
+    const reopened = new ClubService(repo);
+    const bell = vi.fn();
+    reopened.onBell(bell);
+    vi.advanceTimersByTime(15 * 60_000);
+    expect(bell).toHaveBeenCalledOnce();
   });
 
   it('rings the bell when the organiser ends a round early', () => {
@@ -105,6 +155,7 @@ describe('a club night', () => {
     addPlayers(club, 8);
     club.makeDraft();
     club.publish();
+    club.startRound();
     const bell = vi.fn();
     club.onBell(bell);
     vi.advanceTimersByTime(5 * 60_000);

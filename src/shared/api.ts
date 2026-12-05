@@ -7,6 +7,8 @@ export interface ClubActions {
   getState(): ClubState;
   checkIn(playerId: PlayerId): void;
   checkOut(playerId: PlayerId, feedback?: Feedback): void;
+  /** For a check-in tapped by mistake. */
+  undoCheckIn(playerId: PlayerId): void;
   addPlayer(input: NewPlayer, checkIn: boolean): StoredPlayer;
   updatePlayer(id: PlayerId, changes: PlayerChanges): StoredPlayer;
   addDemoPlayers(count?: number): number;
@@ -17,6 +19,8 @@ export interface ClubActions {
   toggleCourtLock(courtId: CourtId): void;
   fixCourt(courtId: CourtId): [PlayerId, PlayerId] | null;
   publish(): void;
+  /** Starts the timer on the round that's on the board. */
+  startRound(): void;
   endRound(): void;
   endSession(): void;
   setClubName(name: string): void;
@@ -38,6 +42,7 @@ export const ACTION_NAMES: ActionName[] = [
   'getState',
   'checkIn',
   'checkOut',
+  'undoCheckIn',
   'addPlayer',
   'updatePlayer',
   'addDemoPlayers',
@@ -48,6 +53,7 @@ export const ACTION_NAMES: ActionName[] = [
   'toggleCourtLock',
   'fixCourt',
   'publish',
+  'startRound',
   'endRound',
   'endSession',
   'setClubName',

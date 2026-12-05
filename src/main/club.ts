@@ -113,6 +113,18 @@ export class ClubService {
     this.changed();
   }
 
+  /**
+   * Takes back a check-in tapped by mistake. Someone who has already been in
+   * a round tonight is checked out instead, so the night's record stays true.
+   */
+  undoCheckIn(playerId: PlayerId): void {
+    const session = this.repo.openSession();
+    if (!session) return;
+    if (!this.repo.removeCheckIn(session.id, playerId)) this.repo.checkOut(session.id, playerId, this.iso());
+    this.refreshDraft();
+    this.changed();
+  }
+
   addPlayer(input: NewPlayer, checkIn: boolean): StoredPlayer {
     const player = this.repo.addPlayer(input, this.iso());
     if (checkIn) this.checkIn(player.id);
@@ -244,8 +256,6 @@ export class ClubService {
     const draft = this.requireDraft();
     const session = this.ensureSession();
     if (draft.result.courts.length === 0) throw new Error('There is nobody to draw yet');
-    const now = this.clock.now();
-    const endsAt = new Date(now.getTime() + this.roundMinutes() * 60_000).toISOString();
     this.repo.publishRound(
       session.id,
       {
@@ -253,13 +263,24 @@ export class ClubService {
         sittingOut: draft.result.sittingOut,
         engineDraft: toLayout(draft.engine),
         swaps: draft.swaps,
-        endsAt,
       },
-      now.toISOString(),
+      this.iso(),
     );
     this.draft = null;
     this.scheduleBell();
     this.makeDraft(false);
+  }
+
+  /** Starts the timer on the round that's on the board, once everyone is on court. */
+  startRound(): void {
+    const round = this.currentRound();
+    if (!round || round.endedAt) throw new Error('There is no round on the board to start');
+    if (round.startedAt) return;
+    const now = this.clock.now();
+    const endsAt = new Date(now.getTime() + this.roundMinutes() * 60_000).toISOString();
+    this.repo.startRound(round.id, now.toISOString(), endsAt);
+    this.scheduleBell();
+    this.changed();
   }
 
   /** Ends the round on court now and rings the bell. */
@@ -376,10 +397,11 @@ export class ClubService {
   private scheduleBell(): void {
     clearTimeout(this.bellTimer);
     const round = this.currentRound();
-    if (!round || round.endedAt) return;
-    const wait = Date.parse(round.endsAt) - this.clock.now().getTime();
+    if (!round || round.endedAt || !round.endsAt) return;
+    const endsAt = round.endsAt;
+    const wait = Date.parse(endsAt) - this.clock.now().getTime();
     const timeUp = () => {
-      this.repo.endRound(round.id, round.endsAt);
+      this.repo.endRound(round.id, endsAt);
       this.ring();
     };
     if (wait <= 0) timeUp();
