@@ -136,6 +136,9 @@ async function start(): Promise<void> {
       club.endSession();
       backup(repo, join(dataDir, 'backups'), new Date(), true);
     },
+    reviewRatings: () => club.reviewRatings(),
+    approveSuggestion: (id) => club.approveSuggestion(id),
+    dismissSuggestion: (id) => club.dismissSuggestion(id),
     setClubName: (name) => club.setClubName(name),
     chooseClubLogo: async () => {
       const owner = BrowserWindow.getFocusedWindow() ?? main;

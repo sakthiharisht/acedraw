@@ -4,6 +4,7 @@ import {
   evaluateDraw,
   makeDraw,
   suggestFix,
+  suggestRatings,
   swapInLayout,
   type CourtId,
   type DrawInput,
@@ -26,6 +27,12 @@ export function localDate(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
+
+/** How far back the rating review looks. */
+const REVIEW_DAYS = 42;
+/** How long a suggestion the organiser said no to stays quiet. */
+const DISMISSED_DAYS = 28;
+const DAY_MS = 86_400_000;
 
 interface DraftState {
   /** The draft as it stands, with the organiser's changes. */
@@ -59,6 +66,9 @@ export class ClubService {
     // A session left open from an earlier day is over.
     const open = repo.openSession();
     if (open && open.date !== this.today()) repo.endSession(open.id, this.iso());
+    // Catch up on a review missed while the app was closed (or before it had reviews).
+    const lastEnded = repo.lastSessionEndedAt();
+    if (lastEnded && lastEnded > repo.getSetting('lastReviewAt', '')) this.reviewRatings();
     this.scheduleBell();
   }
 
@@ -91,6 +101,7 @@ export class ClubService {
       draft: this.draft ? toDraft(this.draft) : null,
       roundMinutes: this.roundMinutes(),
       organiserPinSet: this.repo.getSetting<string | null>('organiserPin', null) !== null,
+      suggestions: this.repo.openSuggestions(),
     };
   }
 
@@ -133,7 +144,10 @@ export class ClubService {
   }
 
   updatePlayer(id: PlayerId, changes: PlayerChanges): StoredPlayer {
+    const before = this.repo.getPlayer(id);
     const player = this.repo.updatePlayer(id, changes, this.iso());
+    // A grade set by hand overrides whatever was waiting for review.
+    if (before && player.level !== before.level) this.repo.dropOpenSuggestions(id);
     if (!player.active) {
       const session = this.repo.openSession();
       if (session) this.repo.checkOut(session.id, id, this.iso());
@@ -299,6 +313,53 @@ export class ClubService {
     this.repo.endSession(session.id, this.iso());
     this.draft = null;
     clearTimeout(this.bellTimer);
+    this.reviewRatings();
+  }
+
+  // Rating review
+
+  /**
+   * The after-session review: reads the last six weeks of feedback and the
+   * organiser's changes, and suggests grade changes for an organiser to
+   * approve. Returns how many suggestions are waiting.
+   */
+  reviewRatings(): number {
+    const now = this.clock.now();
+    const since = new Date(now.getTime() - REVIEW_DAYS * DAY_MS).toISOString();
+    const dismissed = this.repo.dismissedSince(new Date(now.getTime() - DISMISSED_DAYS * DAY_MS).toISOString());
+    const found = suggestRatings({
+      players: this.repo.listPlayers().map((p) => ({ id: p.id, level: p.level, provisional: p.provisional })),
+      nights: this.repo.nightsSince(since),
+      lastChange: this.repo.lastGradeChanges(),
+    }).filter((s) => !dismissed.some((d) => d.playerId === s.playerId && d.kind === s.kind && d.to === s.to));
+    this.repo.replaceRatingSuggestions(found, now.toISOString());
+    this.repo.setSetting('lastReviewAt', now.toISOString());
+    this.changed();
+    return found.length;
+  }
+
+  /** Applies a suggestion: the new grade, confirmed. */
+  approveSuggestion(id: string): StoredPlayer {
+    const suggestion = this.repo.getSuggestion(id);
+    if (!suggestion || suggestion.status !== 'open') throw new Error('That suggestion has already been dealt with');
+    const player = this.repo.getPlayer(suggestion.playerId);
+    if (!player) throw new Error('That player is no longer on the club list');
+    if (player.level !== suggestion.from) {
+      this.repo.resolveSuggestion(id, 'dismissed', this.iso());
+      this.changed();
+      throw new Error(`${player.name}'s grade has changed since this was suggested`);
+    }
+    const reason =
+      suggestion.kind === 'confirm' ? 'Confirmed from check-out feedback' : `Approved from review: ${suggestion.reasons[0] ?? ''}`;
+    const updated = this.repo.updatePlayer(player.id, { level: suggestion.to, provisional: false }, this.iso(), reason);
+    this.repo.resolveSuggestion(id, 'approved', this.iso());
+    this.refreshDraft();
+    this.changed();
+    return updated;
+  }
+
+  dismissSuggestion(id: string): void {
+    this.repo.resolveSuggestion(id, 'dismissed', this.iso());
     this.changed();
   }
 

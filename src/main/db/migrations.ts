@@ -103,4 +103,29 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE rounds ADD COLUMN started_at TEXT;
   UPDATE rounds SET started_at = published_at;
   `,
+  // Suggestions for an organiser to approve, and a record of every grade change.
+  `
+  CREATE TABLE suggestions (
+    id TEXT PRIMARY KEY,
+    player_id TEXT NOT NULL REFERENCES players(id),
+    kind TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    reasons TEXT NOT NULL,
+    source TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'approved', 'dismissed')),
+    created_at TEXT NOT NULL,
+    resolved_at TEXT
+  );
+
+  CREATE TABLE grade_changes (
+    player_id TEXT NOT NULL REFERENCES players(id),
+    from_level REAL NOT NULL,
+    to_level REAL NOT NULL,
+    reason TEXT NOT NULL,
+    changed_at TEXT NOT NULL
+  );
+
+  CREATE INDEX suggestions_by_player ON suggestions(player_id, status);
+  CREATE INDEX grade_changes_by_player ON grade_changes(player_id, changed_at);
+  `,
 ];

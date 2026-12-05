@@ -333,3 +333,76 @@ describe('club logo and colours', () => {
     expect(club.getState().theme).toBe('navy');
   });
 });
+
+describe('rating review', () => {
+  /** Eight B2 players; the first says "too easy" after each session. */
+  function weeksOfTooEasy(club: ClubService, weeks: number) {
+    const players = Array.from({ length: 8 }, (_, i) => club.addPlayer({ name: `Bee ${i + 1}`, selfRating: 'B' }, false));
+    for (let week = 0; week < weeks; week++) {
+      vi.setSystemTime(new Date(NIGHT.getTime() + week * 7 * 86_400_000));
+      for (const p of players) club.checkIn(p.id);
+      club.makeDraft();
+      club.publish();
+      club.startRound();
+      vi.advanceTimersByTime(20 * 60_000);
+      club.checkOut(players[0]!.id, 'too-easy');
+      club.endSession();
+    }
+    return players;
+  }
+
+  it('suggests a grade after sessions of the same feedback, and applies it when approved', () => {
+    const { club, repo } = setup();
+    const [ann] = weeksOfTooEasy(club, 3);
+    const [suggestion, ...others] = club.getState().suggestions;
+    expect(others).toEqual([]);
+    expect(suggestion).toMatchObject({ playerId: ann!.id, kind: 'raise', from: 5, to: 6 });
+    expect(suggestion!.reasons[0]).toBe('Said "too easy" after 3 of their last 3 sessions');
+
+    const updated = club.approveSuggestion(suggestion!.id);
+    expect(updated.level).toBe(6);
+    expect(updated.provisional).toBe(false);
+    expect(club.getState().suggestions).toEqual([]);
+    const change = repo.db.prepare('SELECT from_level, to_level, reason FROM grade_changes').get() as Record<string, unknown>;
+    expect(change).toMatchObject({ from_level: 5, to_level: 6 });
+    expect(change.reason).toMatch(/^Approved from review/);
+
+    // The old sessions don't count against the new grade.
+    expect(club.reviewRatings()).toBe(0);
+  });
+
+  it('stays quiet about a suggestion the organiser said no to', () => {
+    const { club } = setup();
+    weeksOfTooEasy(club, 3);
+    const [suggestion] = club.getState().suggestions;
+    club.dismissSuggestion(suggestion!.id);
+    expect(club.reviewRatings()).toBe(0);
+    expect(club.getState().suggestions).toEqual([]);
+  });
+
+  it('drops a suggestion when an organiser sets the grade by hand', () => {
+    const { club } = setup();
+    const [ann] = weeksOfTooEasy(club, 3);
+    club.updatePlayer(ann!.id, { level: 7 });
+    expect(club.getState().suggestions).toEqual([]);
+  });
+
+  it('refuses a suggestion that the grade has moved past', () => {
+    const { club, repo } = setup();
+    const [ann] = weeksOfTooEasy(club, 3);
+    const [suggestion] = club.getState().suggestions;
+    repo.updatePlayer(ann!.id, { level: 4 }, new Date().toISOString());
+    expect(() => club.approveSuggestion(suggestion!.id)).toThrow(/grade has changed/);
+    expect(club.getState().suggestions).toEqual([]);
+  });
+
+  it('catches up on the review when the app opens after a session', () => {
+    const { club, repo } = setup();
+    weeksOfTooEasy(club, 3);
+    repo.db.exec(`DELETE FROM suggestions`);
+    repo.setSetting('lastReviewAt', '');
+    club.dispose();
+    const reopened = new ClubService(repo);
+    expect(reopened.getState().suggestions).toHaveLength(1);
+  });
+});

@@ -1615,3 +1615,115 @@ table.roster {
 .swatches span:first-child {
   margin-left: 0;
 }
+
+/* Review: suggestions for an organiser to approve */
+
+.tab-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--ball);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.review {
+  max-width: 980px;
+}
+
+.review-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 18px;
+}
+
+.review-head h1 {
+  margin: 0 0 6px;
+  font: 700 30px var(--display);
+}
+
+.review-head p {
+  margin: 0;
+  max-width: 640px;
+}
+
+.suggestions {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+  gap: 14px;
+}
+
+.suggestion {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  border-left: 5px solid var(--green);
+}
+
+.suggestion.lower {
+  border-left-color: var(--amber);
+}
+
+.suggestion.confirm {
+  border-left-color: var(--ink-3);
+}
+
+.suggestion-head {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  row-gap: 2px;
+}
+
+.suggestion-kind {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-3);
+}
+
+.suggestion-head h2 {
+  margin: 0;
+  font: 600 22px var(--display);
+}
+
+.suggestion-move {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.suggestion-move .grade {
+  height: 26px;
+  min-width: 34px;
+  font-size: 14px;
+}
+
+.suggestion-move .arrow {
+  color: var(--ink-3);
+  font-size: 18px;
+}
+
+.reasons {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--ink-2);
+  display: grid;
+  gap: 4px;
+}
+
+.suggestion-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 4px;
+}

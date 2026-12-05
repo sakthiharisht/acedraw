@@ -158,6 +158,22 @@ export async function runCapture(club: ClubService, main: BrowserWindow, board: 
   await choose('.court-name select', 0, 'court-3');
   await shot(main, '19-four-players-moved');
 
+  // Three quick sessions of feedback, then the after-session review.
+  const here = new Set(club.getState().present);
+  const four = club.getState().players.filter((p) => here.has(p.id)).sort((a, b) => a.level - b.level);
+  for (let i = 0; i < 3; i++) {
+    club.endSession();
+    for (const p of four) club.checkIn(p.id);
+    club.makeDraft();
+    club.publish();
+    club.startRound();
+    club.checkOut(four[0]!.id, 'too-easy');
+    club.checkOut(four[3]!.id, 'too-hard');
+  }
+  club.endSession();
+  await go('review');
+  await shot(main, '19a-review');
+
   club.setOrganiserPin('2468');
   await go('players');
   await shot(main, '20-pin');

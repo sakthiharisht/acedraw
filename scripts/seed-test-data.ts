@@ -4,13 +4,19 @@
  * for tonight. Takes a backup first. For trying the app out, never for the
  * club's real database.
  *
+ * About a third of the members are graded wrongly on purpose: they play a
+ * grade or two above or below their grade, and their check-out feedback
+ * says so, so the after-session review has something to find.
+ *
  *   npm run seed -- --db "%APPDATA%\AceDraw\acedraw.db" [--members 48] [--weeks 6]
- *                   [--tonight 22] [--logo path\to\logo.png] [--theme navy]
+ *                   [--tonight 22] [--logo path\to\logo.png] [--theme navy] [--reset]
+ *
+ * --reset empties the database first (after the backup).
  */
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { makeDraw, type Player } from '../src/engine';
+import { makeDraw, type Player, type Teams } from '../src/engine';
 import { createRandom } from '../src/engine/random';
 import { localDate, logoType } from '../src/main/club';
 import { openDatabase, transaction } from '../src/main/db/database';
@@ -28,6 +34,7 @@ const { values } = parseArgs({
     logo: { type: 'string' },
     theme: { type: 'string' },
     seed: { type: 'string', default: '2026' },
+    reset: { type: 'boolean', default: false },
   },
 });
 if (!values.db) {
@@ -57,12 +64,24 @@ const backupFile = join(backups, `acedraw-before-test-data-${now.toISOString().s
 repo.backupTo(backupFile);
 console.log(`Backup: ${backupFile}`);
 
+if (values.reset) {
+  transaction(db, () => {
+    for (const table of ['suggestions', 'grade_changes', 'requests', 'sit_outs', 'match_players', 'matches', 'rounds', 'attendance', 'sessions', 'players']) {
+      db.exec(`DELETE FROM ${table}`);
+    }
+    db.exec(`DELETE FROM settings WHERE key = 'lastReviewAt'`);
+  });
+  console.log('Emptied the database');
+}
+
 repo.ensureCourts(6);
 
 // 2. Members, with full names so long names show up on the board.
 const taken = new Set(repo.listPlayers(true).map((p) => p.name));
 const club = makeClub(Number(values.members), Number(values.seed));
 const attendance = new Map<string, number>();
+/** How well each member really plays; for a third of them, not their grade. */
+const trueLevel = new Map<string, number>();
 let added = 0;
 transaction(db, () => {
   for (const [i, m] of club.entries()) {
@@ -71,12 +90,12 @@ transaction(db, () => {
     for (let n = 2; taken.has(name); n++) name = `${first} ${SURNAMES[(i + n * 7) % SURNAMES.length]}`;
     taken.add(name);
     const band = m.level >= 7 ? 'A' : m.level >= 4 ? 'B' : 'C';
-    const player = repo.addPlayer({ name, selfRating: band }, now.toISOString());
+    // Joined with this grade, so it isn't recorded as a change today (which would hide their history from the review).
+    const player = repo.addPlayer({ name, selfRating: band, level: m.level }, addDays(today, -7 * Number(values.weeks) - 7));
     const hasWtn = random() < 0.3;
     repo.updatePlayer(
       player.id,
       {
-        level: m.level,
         // A few new members still to be confirmed by an organiser.
         provisional: i % 12 === 5,
         gender: m.gender ?? null,
@@ -87,12 +106,19 @@ transaction(db, () => {
       now.toISOString(),
     );
     attendance.set(player.id, m.attendance);
+    const off = random() < 0.35 ? (random() < 0.5 ? -1 : 1) * (random() < 0.7 ? 1 : 2) : 0;
+    trueLevel.set(player.id, Math.min(9.5, Math.max(0.5, m.level + off)));
     added++;
   }
 });
 console.log(`Added ${added} test members`);
+const misgraded = repo
+  .listPlayers()
+  .filter((p) => trueLevel.has(p.id) && trueLevel.get(p.id) !== p.level)
+  .map((p) => `${p.name} ${(trueLevel.get(p.id)! - p.level > 0 ? '+' : '')}${trueLevel.get(p.id)! - p.level}`);
+console.log(`Graded wrongly on purpose (${misgraded.length}): ${misgraded.join(', ')}`);
 
-// 3. Past club nights, one a week, drawn by the engine.
+// 3. Past sessions on the club's timetable (Tuesday and Thursday mornings, Saturday afternoon), drawn by the engine.
 const courts = repo.listCourts().filter((c) => c.available).map((c) => ({ id: c.id, name: c.name }));
 const everyone = repo.listPlayers();
 const roundsPerNight = Number(values.rounds);
@@ -101,33 +127,51 @@ const at = (date: string, hour: number, minutes: number) => {
   d.setHours(hour, minutes, 0, 0);
   return d.toISOString();
 };
-const feedbackOf = (): Feedback | undefined => {
+const levelOf = new Map(everyone.map((p) => [p.id, p.level]));
+/** What a member says at check-out: how their games felt against how well they really play. */
+const feedbackOf = (playerId: string, matches: Teams[]): Feedback | undefined => {
+  if (random() < 0.25) return undefined;
+  const others = matches.filter((t) => t.flat().includes(playerId)).flatMap((t) => t.flat().filter((id) => id !== playerId));
+  if (others.length === 0) return undefined;
+  const company = others.reduce((sum, id) => sum + (levelOf.get(id) ?? 5), 0) / others.length;
+  const gap = (trueLevel.get(playerId) ?? levelOf.get(playerId) ?? 5) - company;
+  const easy = Math.min(0.85, Math.max(0.04, 0.12 + 0.3 * gap));
+  const hard = Math.min(0.85, Math.max(0.04, 0.12 - 0.3 * gap));
   const roll = random();
-  return roll < 0.3 ? undefined : roll < 0.8 ? 'just-right' : roll < 0.9 ? 'too-easy' : 'too-hard';
+  return roll < easy ? 'too-easy' : roll < easy + hard ? 'too-hard' : 'just-right';
 };
 
 let nights = 0;
 let matches = 0;
-for (let week = Number(values.weeks); week >= 1; week--) {
-  const date = addDays(today, -7 * week);
+const SESSION_START: Record<number, [number, number]> = { 2: [9, 30], 4: [9, 30], 6: [13, 0] };
+const sessionDays: string[] = [];
+for (let back = 7 * Number(values.weeks); back >= 1; back--) {
+  const date = addDays(today, -back);
+  if (SESSION_START[new Date(`${date}T12:00:00`).getDay()]) sessionDays.push(date);
+}
+for (const [dayIndex, date] of sessionDays.entries()) {
+  const [hour, minute] = SESSION_START[new Date(`${date}T12:00:00`).getDay()]!;
+  const time = (minutesIn: number) => at(date, hour, minute + minutesIn);
   transaction(db, () => {
-    const session = repo.startSession(date, at(date, 18, 0));
-    const coming = everyone.filter((p) => random() < (attendance.get(p.id) ?? 0.4));
+    const session = repo.startSession(date, time(0));
+    // Regulars come to more of the week's three sessions than occasional players.
+    const coming = everyone.filter((p) => random() < (attendance.get(p.id) ?? 0.4) * 0.8);
     // Most arrive for round 1; some come late or leave early.
     const arrives = new Map(coming.map((p) => [p.id, random() < 0.85 ? 1 : 2]));
     const leaves = new Map(coming.map((p) => [p.id, random() < 0.85 ? roundsPerNight : roundsPerNight - 1]));
-    for (const p of coming) repo.checkIn(session.id, p.id, at(date, 18, arrives.get(p.id) === 1 ? 0 : 22));
+    for (const p of coming) repo.checkIn(session.id, p.id, time(arrives.get(p.id) === 1 ? 0 : 22));
 
+    const played: Teams[] = [];
     for (let round = 1; round <= roundsPerNight; round++) {
       const here: Player[] = coming.filter((p) => arrives.get(p.id)! <= round && leaves.get(p.id)! >= round);
       const draw = makeDraw({
         players: here,
         courts,
         history: repo.history(session.id, date, 28),
-        seed: Number(values.seed) * 100 + week * 10 + round,
+        seed: Number(values.seed) * 1000 + dayIndex * 10 + round,
       });
-      const published = at(date, 18, (round - 1) * 22);
-      const endsAt = at(date, 18, (round - 1) * 22 + 20);
+      const published = time((round - 1) * 22);
+      const endsAt = time((round - 1) * 22 + 20);
       const roundId = repo.publishRound(
         session.id,
         {
@@ -142,13 +186,14 @@ for (let week = Number(values.weeks); week >= 1; week--) {
       );
       repo.endRound(roundId, endsAt);
       matches += draw.courts.length;
+      played.push(...draw.courts.map((c) => c.teams));
     }
-    for (const p of coming) repo.checkOut(session.id, p.id, at(date, 19, 40), feedbackOf());
-    repo.endSession(session.id, at(date, 19, 45));
+    for (const p of coming) repo.checkOut(session.id, p.id, time(100), feedbackOf(p.id, played));
+    repo.endSession(session.id, time(105));
   });
   nights++;
 }
-console.log(`Played ${nights} past club nights (${matches} matches)`);
+console.log(`Played ${nights} past sessions (${matches} matches)`);
 
 // 4. Tonight: check people in so there is something to draw.
 const tonight = Number(values.tonight);

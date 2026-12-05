@@ -92,6 +92,21 @@ export interface Draft {
 /** Everything the screens need, pushed from the main process on every change. */
 export type Theme = 'green' | 'navy';
 
+export type SuggestionKind = 'raise' | 'lower' | 'confirm';
+
+/** A change for an organiser to approve. Nothing changes until they do. */
+export interface Suggestion {
+  id: string;
+  playerId: PlayerId;
+  kind: SuggestionKind;
+  /** Grade levels, as on players. */
+  from: number;
+  to: number;
+  /** Plain-English evidence. */
+  reasons: string[];
+  createdAt: string;
+}
+
 export interface ClubState {
   clubName: string;
   /** Changes whenever the club logo does; null when there is no logo. Fetch it with getClubLogo. */
@@ -106,6 +121,8 @@ export interface ClubState {
   draft: Draft | null;
   roundMinutes: number;
   organiserPinSet: boolean;
+  /** Waiting for an organiser, oldest first. */
+  suggestions: Suggestion[];
 }
 
 /** Mid-grade for each self-rating: A2, B2, C2. */

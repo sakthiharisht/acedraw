@@ -23,6 +23,10 @@ export interface ClubActions {
   startRound(): void;
   endRound(): void;
   endSession(): void;
+  /** Looks for grade changes to suggest; returns how many are waiting. */
+  reviewRatings(): number;
+  approveSuggestion(id: string): StoredPlayer;
+  dismissSuggestion(id: string): void;
   setClubName(name: string): void;
   /** Opens a file picker on the PC; true if a logo was chosen. */
   chooseClubLogo(): boolean | Promise<boolean>;
@@ -56,6 +60,9 @@ export const ACTION_NAMES: ActionName[] = [
   'startRound',
   'endRound',
   'endSession',
+  'reviewRatings',
+  'approveSuggestion',
+  'dismissSuggestion',
   'setClubName',
   'chooseClubLogo',
   'clearClubLogo',

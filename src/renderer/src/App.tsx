@@ -8,12 +8,14 @@ import { Board } from './screens/Board';
 import { CheckIn } from './screens/CheckIn';
 import { Desk } from './screens/Desk';
 import { Players } from './screens/Players';
+import { Review } from './screens/Review';
 import { Settings } from './screens/Settings';
 
 const TABS = [
   { route: 'checkin', label: 'Check in', organiser: false },
   { route: 'desk', label: 'Organiser', organiser: true },
   { route: 'players', label: 'Players', organiser: true },
+  { route: 'review', label: 'Review', organiser: true },
   { route: 'settings', label: 'Settings', organiser: true },
 ] as const;
 
@@ -43,6 +45,7 @@ function Main({ route, state }: { route: string; state: ClubState }) {
     else if (onSecondScreen === false) notify('No second screen found, so the board opened in a window. Drag it to the TV, then press F11 for full screen.');
   };
   const tab = TABS.find((t) => t.route === route) ?? TABS[0];
+  const reviewCount = state.suggestions.length;
   const needsPin = tab.organiser && state.organiserPinSet && !unlocked;
 
   useEffect(() => {
@@ -85,6 +88,7 @@ function Main({ route, state }: { route: string; state: ClubState }) {
               onClick={() => (window.location.hash = `#/${t.route}`)}
             >
               {t.label}
+              {t.route === 'review' && reviewCount > 0 && <span className="tab-count">{reviewCount}</span>}
               {t.organiser && state.organiserPinSet && !unlocked && <span className="lock-icon">🔒</span>}
             </button>
           ))}
@@ -108,6 +112,8 @@ function Main({ route, state }: { route: string; state: ClubState }) {
           <Desk state={state} />
         ) : tab.route === 'players' ? (
           <Players state={state} />
+        ) : tab.route === 'review' ? (
+          <Review state={state} />
         ) : tab.route === 'settings' ? (
           <Settings state={state} />
         ) : (
