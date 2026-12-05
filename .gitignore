@@ -1,0 +1,25 @@
+# Dependencies and build output
+node_modules/
+dist/
+out/
+release/
+coverage/
+*.log
+
+# Local settings and secrets
+.env
+.env.*
+
+# Club data: real member data must never be committed
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+data/
+backups/
+
+# OS files
+.DS_Store
+Thumbs.db
