@@ -5,6 +5,8 @@ import { MIGRATIONS } from './migrations';
 export function openDatabase(path: string): DatabaseSync {
   const db = new DatabaseSync(path);
   db.exec('PRAGMA foreign_keys = ON');
+  // Another program (a backup, a test-data script) may briefly hold the file; wait rather than fail.
+  db.exec('PRAGMA busy_timeout = 5000');
   if (path !== ':memory:') db.exec('PRAGMA journal_mode = WAL');
   migrate(db);
   return db;
@@ -20,15 +22,22 @@ function migrate(db: DatabaseSync): void {
   }
 }
 
-/** Runs fn inside a transaction, rolling back if it throws. */
+let savepoints = 0;
+
+/**
+ * Runs fn inside a transaction, rolling back if it throws. Transactions can
+ * nest: an inner one becomes a savepoint inside the outer.
+ */
 export function transaction<T>(db: DatabaseSync, fn: () => T): T {
-  db.exec('BEGIN');
+  const name = `sp${++savepoints}`;
+  db.exec(`SAVEPOINT ${name}`);
   try {
     const result = fn();
-    db.exec('COMMIT');
+    db.exec(`RELEASE ${name}`);
     return result;
   } catch (error) {
-    db.exec('ROLLBACK');
+    db.exec(`ROLLBACK TO ${name}`);
+    db.exec(`RELEASE ${name}`);
     throw error;
   }
 }

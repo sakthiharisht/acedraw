@@ -1,7 +1,8 @@
 import type { CourtId, PlayerId } from '../engine/types';
-import type { ClubState, Feedback, NewPlayer, PlayerChanges, StoredPlayer } from './types';
+import type { ClubState, Feedback, NewPlayer, PlayerChanges, StoredPlayer, Theme } from './types';
 
 /** What the screens can ask the main process to do. Every call returns a promise. */
+// chooseClubLogo opens a dialog, so the main process implements it asynchronously.
 export interface ClubActions {
   getState(): ClubState;
   checkIn(playerId: PlayerId): void;
@@ -19,6 +20,13 @@ export interface ClubActions {
   endRound(): void;
   endSession(): void;
   setClubName(name: string): void;
+  /** Opens a file picker on the PC; true if a logo was chosen. */
+  chooseClubLogo(): boolean | Promise<boolean>;
+  clearClubLogo(): void;
+  getClubLogo(): string | null;
+  setTheme(theme: Theme): void;
+  /** Opens or brings back the players' board; true if it went to a second screen. */
+  showBoard(): boolean;
   setRoundMinutes(minutes: number): void;
   setOrganiserPin(pin: string, currentPin?: string): void;
   verifyPin(pin: string): boolean;
@@ -43,13 +51,18 @@ export const ACTION_NAMES: ActionName[] = [
   'endRound',
   'endSession',
   'setClubName',
+  'chooseClubLogo',
+  'clearClubLogo',
+  'getClubLogo',
+  'setTheme',
+  'showBoard',
   'setRoundMinutes',
   'setOrganiserPin',
   'verifyPin',
 ];
 
 type Async<T> = {
-  [K in keyof T]: T[K] extends (...args: infer A) => infer R ? (...args: A) => Promise<R> : never;
+  [K in keyof T]: T[K] extends (...args: infer A) => infer R ? (...args: A) => Promise<Awaited<R>> : never;
 };
 
 /** The API the preload script exposes to the screens as window.acedraw. */

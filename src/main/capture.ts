@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { app, type BrowserWindow } from 'electron';
 import type { ClubService } from './club';
@@ -24,6 +24,11 @@ export async function runCapture(club: ClubService, main: BrowserWindow, board: 
     return;
   }
   mkdirSync(dir, { recursive: true });
+  if (process.env.ACEDRAW_CAPTURE_LOGO) {
+    const file = process.env.ACEDRAW_CAPTURE_LOGO;
+    club.setClubLogo(file, readFileSync(file));
+  }
+  if (process.env.ACEDRAW_CAPTURE_THEME === 'navy') club.setTheme('navy');
   club.addDemoPlayers(40);
   for (const p of club.getState().players.slice(0, 23)) club.checkIn(p.id);
   club.makeDraft();

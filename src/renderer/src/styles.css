@@ -2,6 +2,26 @@
  * AceDraw. Warm paper and court green for the desk; floodlit night green for the board.
  * Offline only, so fonts come from Windows: Bahnschrift for display and numbers, Segoe UI Variable for text.
  */
+/* Navy and gold, from the club's website. Set in Settings → Colours. */
+:root[data-theme='navy'] {
+  --paper: #f3f5f7;
+  --ink: #062134;
+  --ink-2: #3d5163;
+  --ink-3: #788896;
+  --line: #dce2e7;
+  --line-2: #c5ced6;
+  --green: #2f6a94;
+  --green-2: #39729b;
+  --green-soft: #e1ecf4;
+  --ball: #ffcb05;
+  --board-bg: #062134;
+  --board-card-a: #0f3d5f;
+  --board-card-b: #0b3251;
+  --board-muted: #8ea6ba;
+  --board-soft: #b4c6d4;
+  --board-dim: #6d879c;
+}
+
 :root {
   --paper: #f6f4ef;
   --card: #ffffff;
@@ -22,6 +42,13 @@
   --red: #b8322a;
   --red-soft: #f9e1de;
   --radius: 10px;
+  /* The players' board */
+  --board-bg: #0d1f17;
+  --board-card-a: #1a3a2a;
+  --board-card-b: #143022;
+  --board-muted: #94a89b;
+  --board-soft: #b3c4b8;
+  --board-dim: #6f8a79;
   --display: 'Bahnschrift', 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
   --text: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   color-scheme: light;
@@ -1086,8 +1113,8 @@ table.roster {
 .board {
   height: 100%;
   background:
-    radial-gradient(ellipse 80% 60% at 50% 0%, rgba(216, 232, 74, 0.07), transparent 70%),
-    #0d1f17;
+    radial-gradient(ellipse 80% 60% at 50% 0%, rgba(255, 255, 255, 0.05), transparent 70%),
+    var(--board-bg);
   color: #f2f6ef;
   display: grid;
   grid-template-rows: auto 1fr auto;
@@ -1109,7 +1136,7 @@ table.roster {
 
 .board-club {
   font-size: 2vh;
-  color: #94a89b;
+  color: var(--board-muted);
 }
 
 .board-clock {
@@ -1133,7 +1160,7 @@ table.roster {
 .board-ends {
   text-align: right;
   font-size: 2.4vh;
-  color: #b3c4b8;
+  color: var(--board-soft);
 }
 
 .board-courts {
@@ -1147,7 +1174,7 @@ table.roster {
 .board-court {
   border: 2px solid rgba(242, 246, 239, 0.16);
   border-radius: 1.4vh;
-  background: linear-gradient(180deg, #1a3a2a, #143022);
+  background: linear-gradient(180deg, var(--board-card-a), var(--board-card-b));
   padding: 1.6vh 1.4vw;
   display: flex;
   flex-direction: column;
@@ -1167,7 +1194,7 @@ table.roster {
 }
 
 .board-court h3 small {
-  color: #94a89b;
+  color: var(--board-muted);
   font-weight: 500;
   margin-left: 0.8vw;
   letter-spacing: 0.04em;
@@ -1180,14 +1207,14 @@ table.roster {
 
 .board-vs {
   font: 600 1.8vh var(--display);
-  color: #6f8a79;
+  color: var(--board-dim);
   letter-spacing: 0.2em;
 }
 
 .board-court.idle {
   border-style: dashed;
   background: transparent;
-  color: #5d7566;
+  color: var(--board-dim);
   align-items: center;
   font: 600 2.4vh var(--display);
 }
@@ -1202,7 +1229,7 @@ table.roster {
 }
 
 .board-foot strong {
-  color: #94a89b;
+  color: var(--board-muted);
   font: 600 2vh var(--display);
   text-transform: uppercase;
   letter-spacing: 0.1em;
@@ -1226,7 +1253,7 @@ table.roster {
 .board-welcome p {
   margin: 0;
   font-size: 3.4vh;
-  color: #b3c4b8;
+  color: var(--board-soft);
 }
 
 .board-flash {
@@ -1405,4 +1432,82 @@ table.roster {
   gap: 8px;
   font-weight: 600;
   margin-top: 4px;
+}
+
+/* Club logo */
+
+.brand-logo {
+  height: 34px;
+  width: auto;
+  display: block;
+  align-self: center;
+}
+
+.board-title {
+  display: flex;
+  align-items: center;
+  gap: 1.6vw;
+}
+
+.board-logo {
+  height: 7.5vh;
+  width: auto;
+}
+
+.board-welcome-logo {
+  height: 22vh;
+  width: auto;
+  margin-bottom: 2vh;
+}
+
+.board-hint {
+  margin-left: auto;
+  font-size: 1.6vh;
+  color: var(--board-dim);
+  align-self: flex-end;
+}
+
+.logo-preview {
+  display: grid;
+  place-items: center;
+  height: 120px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  background: var(--ink);
+  color: #b7c2bb;
+}
+
+.logo-preview img {
+  max-height: 90px;
+  max-width: 90%;
+}
+
+.theme-choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.theme-choices .choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+}
+
+.swatches {
+  display: flex;
+}
+
+.swatches span {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  margin-left: -6px;
+  box-shadow: 0 0 0 1px var(--line-2);
+}
+
+.swatches span:first-child {
+  margin-left: 0;
 }

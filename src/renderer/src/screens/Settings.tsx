@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import type { ClubState } from '../../../shared/types';
-import { api } from '../api';
+import { api, useClubLogo } from '../api';
 import { attempt, notify } from '../components/toast';
 
 export function Settings({ state }: { state: ClubState }) {
@@ -9,6 +9,7 @@ export function Settings({ state }: { state: ClubState }) {
   const [currentPin, setCurrentPin] = useState('');
   const [pin, setPin] = useState('');
   const [confirm, setConfirm] = useState('');
+  const logo = useClubLogo(state.clubLogoVersion);
 
   const savePin = async (e: FormEvent) => {
     e.preventDefault();
@@ -42,6 +43,57 @@ export function Settings({ state }: { state: ClubState }) {
             Save
           </button>
         </form>
+      </div>
+
+      <div className="card">
+        <h2>Club logo</h2>
+        <p>Shown on the top bar and on the players' board. Both are dark, so a white or light logo works best.</p>
+        <div className="logo-preview">{logo ? <img src={logo} alt="Club logo" /> : <span>No logo yet</span>}</div>
+        <div className="inline">
+          <button
+            type="button"
+            className="btn"
+            onClick={() =>
+              void attempt(async () => {
+                if (await api.chooseClubLogo()) notify('Logo saved', 'good');
+              })
+            }
+          >
+            {logo ? 'Choose a different image…' : 'Choose an image…'}
+          </button>
+          {logo && (
+            <button type="button" className="btn ghost danger" onClick={() => void attempt(() => api.clearClubLogo())}>
+              Remove logo
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="card">
+        <h2>Colours</h2>
+        <p>For the top bar, buttons and the players' board.</p>
+        <div className="theme-choices">
+          {(
+            [
+              ['green', 'Court green', ['#17251d', '#1f6b45', '#d8e84a']],
+              ['navy', 'Navy and gold', ['#062134', '#39729b', '#ffcb05']],
+            ] as const
+          ).map(([theme, label, swatches]) => (
+            <button
+              key={theme}
+              type="button"
+              className={`choice ${state.theme === theme ? 'on' : ''}`}
+              onClick={() => void attempt(() => api.setTheme(theme))}
+            >
+              <span className="swatches">
+                {swatches.map((c) => (
+                  <span key={c} style={{ background: c }} />
+                ))}
+              </span>
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="card">

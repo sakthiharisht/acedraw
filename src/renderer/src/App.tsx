@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ClubState } from '../../shared/types';
-import { useClubState, useNow, useRoute } from './api';
+import { api, useClubLogo, useClubState, useNow, useRoute } from './api';
 import { PinPad } from './components/PinPad';
-import { Toasts } from './components/toast';
+import { attempt, notify, Toasts } from './components/toast';
 import { clock } from './format';
 import { Board } from './screens/Board';
 import { CheckIn } from './screens/CheckIn';
@@ -23,6 +23,10 @@ const IDLE_LOCK_MS = 10 * 60_000;
 export function App() {
   const route = useRoute();
   const state = useClubState();
+  const theme = state?.theme;
+  useEffect(() => {
+    if (theme) document.documentElement.dataset.theme = theme;
+  }, [theme]);
   if (!state) return null;
   if (route === 'board') return <Board state={state} />;
   return <Main route={route} state={state} />;
@@ -31,6 +35,13 @@ export function App() {
 function Main({ route, state }: { route: string; state: ClubState }) {
   const [unlocked, setUnlocked] = useState(false);
   const lastActive = useRef(Date.now());
+  const logo = useClubLogo(state.clubLogoVersion);
+
+  const showBoard = async () => {
+    const onSecondScreen = await attempt(() => api.showBoard());
+    if (onSecondScreen === true) notify('The board is on the second screen', 'good');
+    else if (onSecondScreen === false) notify('No second screen found, so the board opened in a window. Drag it to the TV, then press F11 for full screen.');
+  };
   const tab = TABS.find((t) => t.route === route) ?? TABS[0];
   const needsPin = tab.organiser && state.organiserPinSet && !unlocked;
 
@@ -63,7 +74,7 @@ function Main({ route, state }: { route: string; state: ClubState }) {
           <span className="brand-mark">
             Ace<span>Draw</span>
           </span>
-          <span className="brand-club">{state.clubName}</span>
+          {logo ? <img className="brand-logo" src={logo} alt={state.clubName} /> : <span className="brand-club">{state.clubName}</span>}
         </div>
         <nav className="tabs">
           {TABS.map((t) => (
@@ -80,6 +91,9 @@ function Main({ route, state }: { route: string; state: ClubState }) {
         </nav>
         <div className="topbar-right">
           <RoundPill state={state} />
+          <button type="button" className="btn ghost small" onClick={() => void showBoard()} title="Open the players' board, on the second screen if one is connected">
+            Show board
+          </button>
           {state.organiserPinSet && unlocked && (
             <button type="button" className="btn ghost small" onClick={lock}>
               Lock

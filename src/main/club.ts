@@ -11,7 +11,7 @@ import {
   type DrawResult,
   type PlayerId,
 } from '../engine';
-import type { ClubState, Draft, Feedback, NewPlayer, PlayerChanges, PublishedRound, StoredPlayer } from '../shared/types';
+import type { ClubState, Draft, Feedback, NewPlayer, PlayerChanges, PublishedRound, StoredPlayer, Theme } from '../shared/types';
 import { makeClub } from '../sim/club';
 import type { ClubRepo } from './db/repo';
 
@@ -81,6 +81,8 @@ export class ClubService {
     const courts = this.repo.listCourts();
     return {
       clubName: this.repo.getSetting('clubName', 'Avonhead Tennis Club'),
+      clubLogoVersion: this.repo.getSetting<StoredLogo | null>('clubLogo', null)?.version ?? null,
+      theme: this.repo.getSetting<Theme>('theme', 'green'),
       session,
       players: this.repo.listPlayers(true),
       present: session ? this.repo.presentPlayerIds(session.id) : [],
@@ -285,6 +287,33 @@ export class ClubService {
     this.changed();
   }
 
+  /** Saves the club logo in the database, so it travels with backups. */
+  setClubLogo(fileName: string, bytes: Uint8Array): void {
+    const mime = logoType(fileName, bytes);
+    if (!mime) throw new Error('The logo must be a PNG, JPEG, WebP or SVG image');
+    if (bytes.length > MAX_LOGO_BYTES) throw new Error('The logo must be smaller than 2 MB');
+    const logo: StoredLogo = { mime, data: Buffer.from(bytes).toString('base64'), version: this.clock.now().getTime() };
+    this.repo.setSetting('clubLogo', logo);
+    this.changed();
+  }
+
+  clearClubLogo(): void {
+    this.repo.setSetting('clubLogo', null);
+    this.changed();
+  }
+
+  /** The logo as a data: URL, or null. */
+  getClubLogo(): string | null {
+    const logo = this.repo.getSetting<StoredLogo | null>('clubLogo', null);
+    return logo ? `data:${logo.mime};base64,${logo.data}` : null;
+  }
+
+  setTheme(theme: Theme): void {
+    if (theme !== 'green' && theme !== 'navy') throw new Error('Unknown colours');
+    this.repo.setSetting('theme', theme);
+    this.changed();
+  }
+
   setRoundMinutes(minutes: number): void {
     if (!Number.isFinite(minutes) || minutes < 1 || minutes > 120) throw new Error('Rounds must be 1 to 120 minutes');
     this.repo.setSetting('roundMinutes', Math.round(minutes));
@@ -386,6 +415,25 @@ export class ClubService {
   private changed(): void {
     for (const listener of this.changeListeners) listener();
   }
+}
+
+interface StoredLogo {
+  mime: string;
+  data: string;
+  version: number;
+}
+
+const MAX_LOGO_BYTES = 2 * 1024 * 1024;
+
+/** The image type, checked against the file's contents, or null if it isn't a supported image. */
+export function logoType(fileName: string, bytes: Uint8Array): string | null {
+  const ext = fileName.toLowerCase().split('.').pop();
+  const starts = (...sig: number[]) => sig.every((b, i) => bytes[i] === b);
+  if (ext === 'png' && starts(0x89, 0x50, 0x4e, 0x47)) return 'image/png';
+  if ((ext === 'jpg' || ext === 'jpeg') && starts(0xff, 0xd8, 0xff)) return 'image/jpeg';
+  if (ext === 'webp' && starts(0x52, 0x49, 0x46, 0x46) && String.fromCharCode(...bytes.slice(8, 12)) === 'WEBP') return 'image/webp';
+  if (ext === 'svg' && /<svg[\s>]/i.test(Buffer.from(bytes.slice(0, 4096)).toString('utf8'))) return 'image/svg+xml';
+  return null;
 }
 
 function toLayout(result: DrawResult): DrawLayout {

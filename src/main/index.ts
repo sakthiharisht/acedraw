@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, screen, shell } from 'electron';
 import { ACTION_NAMES, CHANNELS, type ActionName, type ClubActions } from '../shared/api';
@@ -34,19 +34,34 @@ app.on('second-instance', () => {
   }
 });
 
-function createWindow(view: 'main' | 'board'): BrowserWindow {
-  const displays = screen.getAllDisplays();
+/** A screen other than the main one, where the players' board belongs. */
+function secondScreen(): Electron.Display | undefined {
   const primary = screen.getPrimaryDisplay();
-  const external = displays.find((d) => d.id !== primary.id);
-  const onSecondScreen = view === 'board' && external !== undefined;
+  return screen.getAllDisplays().find((d) => d.id !== primary.id);
+}
+
+/** Puts the board full screen on the second screen, if there is one. */
+function placeBoard(win: BrowserWindow): boolean {
+  const external = secondScreen();
+  if (!external) return false;
+  if (win.isFullScreen()) win.setFullScreen(false);
+  win.setBounds(external.workArea);
+  win.setFullScreen(true);
+  return true;
+}
+
+let board: BrowserWindow | null = null;
+
+function createWindow(view: 'main' | 'board'): BrowserWindow {
+  const external = view === 'board' ? secondScreen() : undefined;
 
   const win = new BrowserWindow({
     title: view === 'board' ? 'AceDraw board' : 'AceDraw',
     width: view === 'board' ? 1280 : 1366,
     height: view === 'board' ? 720 : 860,
-    minWidth: 1024,
-    minHeight: 640,
-    ...(onSecondScreen ? { x: external.bounds.x, y: external.bounds.y, fullscreen: true } : {}),
+    minWidth: view === 'board' ? 640 : 1024,
+    minHeight: view === 'board' ? 360 : 640,
+    ...(external ? { x: external.bounds.x, y: external.bounds.y, fullscreen: true } : {}),
     backgroundColor: view === 'board' ? '#0d1f17' : '#f6f4ef',
     autoHideMenuBar: true,
     show: false,
@@ -67,6 +82,22 @@ function createWindow(view: 'main' | 'board'): BrowserWindow {
   win.once('ready-to-show', () => win.show());
   win.on('closed', () => windows.delete(win));
   windows.add(win);
+  if (view === 'board') {
+    // F11 switches full screen on and off; Escape leaves it.
+    win.webContents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown') return;
+      if (input.key === 'F11') {
+        win.setFullScreen(!win.isFullScreen());
+        event.preventDefault();
+      } else if (input.key === 'Escape' && win.isFullScreen()) {
+        win.setFullScreen(false);
+      }
+    });
+    win.on('closed', () => {
+      if (board === win) board = null;
+    });
+    board = win;
+  }
 
   const hash = view === 'board' ? 'board' : 'checkin';
   if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(`${process.env.ELECTRON_RENDERER_URL}#/${hash}`);
@@ -104,6 +135,31 @@ async function start(): Promise<void> {
       backup(repo, join(dataDir, 'backups'), new Date(), true);
     },
     setClubName: (name) => club.setClubName(name),
+    chooseClubLogo: async () => {
+      const owner = BrowserWindow.getFocusedWindow() ?? main;
+      const picked = await dialog.showOpenDialog(owner, {
+        title: 'Choose the club logo',
+        properties: ['openFile'],
+        filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'svg'] }],
+      });
+      const file = picked.filePaths[0];
+      if (picked.canceled || !file) return false;
+      club.setClubLogo(file, readFileSync(file));
+      return true;
+    },
+    clearClubLogo: () => club.clearClubLogo(),
+    getClubLogo: () => club.getClubLogo(),
+    showBoard: () => {
+      if (!board || board.isDestroyed()) createWindow('board');
+      else {
+        if (board.isMinimized()) board.restore();
+        board.show();
+        placeBoard(board);
+      }
+      board?.focus();
+      return secondScreen() !== undefined;
+    },
+    setTheme: (theme) => club.setTheme(theme),
     setRoundMinutes: (minutes) => club.setRoundMinutes(minutes),
     setOrganiserPin: (pin, current) => club.setOrganiserPin(pin, current),
     verifyPin: (pin) => club.verifyPin(pin),
@@ -119,10 +175,14 @@ async function start(): Promise<void> {
   club.onBell(() => broadcast(CHANNELS.bell));
 
   const main = createWindow('main');
-  const board = createWindow('board');
+  createWindow('board');
   main.on('closed', () => app.quit());
+  // Plugging in the second screen later moves the board onto it.
+  screen.on('display-added', () => {
+    if (board && !board.isDestroyed()) placeBoard(board);
+  });
 
-  if (process.env.ACEDRAW_CAPTURE_DIR) await runCapture(club, main, board, process.env.ACEDRAW_CAPTURE_DIR);
+  if (process.env.ACEDRAW_CAPTURE_DIR) await runCapture(club, main, board!, process.env.ACEDRAW_CAPTURE_DIR);
 }
 
 app

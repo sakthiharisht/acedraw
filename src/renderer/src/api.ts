@@ -25,6 +25,20 @@ export function useClubState(): ClubState | null {
   return state;
 }
 
+/** The club logo as an image URL, refetched only when it changes. */
+export function useClubLogo(version: number | null): string | null {
+  const [logo, setLogo] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    if (version === null) setLogo(null);
+    else void api.getClubLogo().then((l) => live && setLogo(l));
+    return () => {
+      live = false;
+    };
+  }, [version]);
+  return logo;
+}
+
 /** The current time, updated every interval. */
 export function useNow(intervalMs = 1000): number {
   const [now, setNow] = useState(() => Date.now());

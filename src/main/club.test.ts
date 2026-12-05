@@ -2,7 +2,7 @@ import { mkdtempSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ClubService } from './club';
+import { ClubService, logoType } from './club';
 import { openDatabase } from './db/database';
 import { ClubRepo } from './db/repo';
 
@@ -248,5 +248,37 @@ describe('backups', () => {
     const copy = new ClubRepo(openDatabase(file));
     expect(copy.listCourts()).toHaveLength(6);
     copy.db.close();
+  });
+});
+
+describe('club logo and colours', () => {
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+
+  it('stores a logo and gives it back as an image URL', () => {
+    const { club } = setup();
+    expect(club.getState().clubLogoVersion).toBeNull();
+    club.setClubLogo('C:/club/logo.png', png);
+    expect(club.getState().clubLogoVersion).not.toBeNull();
+    expect(club.getClubLogo()).toMatch(/^data:image\/png;base64,/);
+    club.clearClubLogo();
+    expect(club.getClubLogo()).toBeNull();
+  });
+
+  it('only accepts real images', () => {
+    expect(logoType('logo.png', png)).toBe('image/png');
+    expect(logoType('logo.jpg', new Uint8Array([0xff, 0xd8, 0xff, 0xe0]))).toBe('image/jpeg');
+    expect(logoType('logo.svg', new TextEncoder().encode('<?xml version="1.0"?><svg xmlns="x">'))).toBe('image/svg+xml');
+    expect(logoType('logo.png', new TextEncoder().encode('not a png'))).toBeNull();
+    expect(logoType('notes.txt', png)).toBeNull();
+    const { club } = setup();
+    expect(() => club.setClubLogo('logo.exe', png)).toThrow(/PNG, JPEG/);
+    expect(() => club.setClubLogo('big.png', new Uint8Array(3 * 1024 * 1024).fill(0x89, 0, 1).fill(0x50, 1, 2).fill(0x4e, 2, 3).fill(0x47, 3, 4))).toThrow(/2 MB/);
+  });
+
+  it('switches colours', () => {
+    const { club } = setup();
+    expect(club.getState().theme).toBe('green');
+    club.setTheme('navy');
+    expect(club.getState().theme).toBe('navy');
   });
 });

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ClubState } from '../../../shared/types';
-import { api, useNow } from '../api';
+import { api, useClubLogo, useNow } from '../api';
 import { ringBell } from '../bell';
 import { clock, playersById, teamNames } from '../format';
 
@@ -9,6 +9,8 @@ export function Board({ state }: { state: ClubState }) {
   const now = useNow(250);
   const [flashAt, setFlashAt] = useState<number | null>(null);
   const players = useMemo(() => playersById(state), [state]);
+  const logo = useClubLogo(state.clubLogoVersion);
+  const fullScreen = useFullScreen();
 
   useEffect(
     () =>
@@ -31,15 +33,16 @@ export function Board({ state }: { state: ClubState }) {
       <div className="board">
         <div />
         <div className="board-welcome">
+          {logo && <img className="board-welcome-logo" src={logo} alt={state.clubName} />}
           <h1>Club night</h1>
-          <p>{state.clubName}</p>
+          {!logo && <p>{state.clubName}</p>}
           <p>
             {state.session
               ? `${state.present.length} checked in. The first round is being drawn.`
               : 'Check in at the desk when you arrive.'}
           </p>
         </div>
-        <div />
+        <FullScreenHint show={!fullScreen} />
       </div>
     );
   }
@@ -52,9 +55,12 @@ export function Board({ state }: { state: ClubState }) {
   return (
     <div className="board">
       <header className="board-head">
-        <div>
-          <div className="board-round">Round {round.number}</div>
-          <div className="board-club">{state.clubName}</div>
+        <div className="board-title">
+          {logo && <img className="board-logo" src={logo} alt={state.clubName} />}
+          <div>
+            <div className="board-round">Round {round.number}</div>
+            {!logo && <div className="board-club">{state.clubName}</div>}
+          </div>
         </div>
         <div className={`board-clock ${finished ? 'time' : ''}`}>{finished ? 'TIME' : clock(left)}</div>
         <div className="board-ends">
@@ -89,6 +95,7 @@ export function Board({ state }: { state: ClubState }) {
             <span>{round.sittingOut.map((id) => players.get(id)?.name ?? 'Unknown').join(' · ')}</span>
           </>
         )}
+        <FullScreenHint show={!fullScreen} />
       </footer>
 
       {flashAt !== null && (
@@ -101,4 +108,20 @@ export function Board({ state }: { state: ClubState }) {
       )}
     </div>
   );
+}
+
+/** True when the board fills the whole screen. */
+function useFullScreen(): boolean {
+  const check = () => window.innerWidth >= window.screen.width - 2 && window.innerHeight >= window.screen.height - 2;
+  const [full, setFull] = useState(check);
+  useEffect(() => {
+    const update = () => setFull(check());
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
+  return full;
+}
+
+function FullScreenHint({ show }: { show: boolean }) {
+  return show ? <span className="board-hint">Press F11 for full screen</span> : <span />;
 }

@@ -8,15 +8,29 @@ It runs fully offline on a Windows desktop, including the local AI assistant pla
 
 ## Status
 
-Phase 1, in testing on the `alpha` branch: draw engine, club database, check-in, organiser desk, players list, settings and the board are working. Still to come: the Windows installer and importing members from the old app.
+Phase 1, in testing on the `alpha` branch: draw engine, club database, check-in, organiser desk, players list, settings, the board and the Windows installer are working. Still to come: importing members from the old app.
 
 ## Screens
 
 - **Check in**: players find their name (type it or tap the first letter) or add themselves with an A, B or C rating. Leaving asks how their games were.
-- **Organiser** (PIN): the next round's draw. Tap two players to swap them; warnings update as you go. Lock a court to keep it when you redraw, or press Fix to make the single best swap for a court. Publish puts it on the board and starts the timer.
+- **Organiser** (PIN): the next round's draw. Drag a player onto another (or tap two) to swap them, and drag a court's top bar to move the whole match to another court; warnings update as you go. Lock a court to keep it when you redraw, or press Fix to make the single best swap for a court. Publish puts it on the board and starts the timer.
 - **Players** (PIN): confirm grades (A1 to C3), preferences, WTN and notes.
-- **Settings** (PIN): club name, round length and the organiser PIN.
-- **Board**: opens on the second monitor, full screen. Shows the courts, the countdown and who's sitting out, and rings the bell when time is up.
+- **Settings** (PIN): club name, club logo, colours, round length and the organiser PIN.
+- **Board**: what the players see. Shows the courts, the countdown and who's sitting out, and rings the bell when time is up.
+
+## The players' board
+
+AceDraw opens two windows: the desk (check-in and organiser) and the board.
+
+- With a TV or second monitor connected and Windows set to **Extend** (press Windows+P), the board opens full screen on it. Plugging the screen in later moves the board across.
+- With one screen, the board opens in its own window: find **AceDraw board** on the taskbar, or press **Show board** on the top bar.
+- **Show board** brings the board back if it was closed or hidden. **F11** switches full screen on and off; **Escape** leaves it.
+
+## Club logo and colours
+
+Settings → Club logo takes a PNG, JPEG, WebP or SVG up to 2 MB. It's stored in the club database, so it goes into the backups too. The top bar and the board are dark, so use a white or light version of the logo. Settings → Colours switches between court green and the club's navy and gold.
+
+The club's logo belongs to the club and isn't in this repository; choose it on the club PC.
 
 ## Installing on Windows
 
@@ -39,7 +53,7 @@ On first run the club list is empty: open Players and press "Add 40 demo players
 ACEDRAW_DATA_DIR=./tmp-data npm start
 ```
 
-Data lives in `acedraw.db` in the app's data folder (`%APPDATA%cedraw` on Windows). A copy goes into `backups` there once a day and at the end of each night; the newest 30 are kept.
+Data lives in `acedraw.db` in the app's data folder (`%APPDATA%\AceDraw` on Windows). A copy goes into `backups` there once a day and at the end of each night; the newest 30 are kept.
 
 ## Development
 
@@ -55,6 +69,15 @@ To check the screens without clicking through them, build and run with `ACEDRAW_
 npm run build
 ACEDRAW_DATA_DIR=./tmp-data ACEDRAW_CAPTURE_DIR=./tmp-shots npx electron .
 ```
+
+To try AceDraw with a realistic club (48 members, six weeks of past club nights drawn by the engine, and 22 people checked in tonight), fill a test database. It makes a backup first, in `backups` next to the database. Don't use it on the club's real database:
+
+```sh
+npm run seed -- --db ./tmp-data/acedraw.db
+npm run seed -- --db ./tmp-data/acedraw.db --members 60 --weeks 8 --tonight 26 --theme navy --logo path/to/logo.png
+```
+
+Close AceDraw before seeding the database it is using, or restart it afterwards.
 
 ## Layout
 

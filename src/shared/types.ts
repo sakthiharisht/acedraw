@@ -88,8 +88,13 @@ export interface Draft {
 }
 
 /** Everything the screens need, pushed from the main process on every change. */
+export type Theme = 'green' | 'navy';
+
 export interface ClubState {
   clubName: string;
+  /** Changes whenever the club logo does; null when there is no logo. Fetch it with getClubLogo. */
+  clubLogoVersion: number | null;
+  theme: Theme;
   session: Session | null;
   players: StoredPlayer[];
   present: PlayerId[];

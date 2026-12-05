@@ -16,7 +16,8 @@
     "typecheck": "tsc --noEmit",
     "sim": "tsx scripts/simulate.ts",
     "dist": "electron-vite build && electron-builder --win",
-    "icon": "electron scripts/make-icon.mjs"
+    "icon": "electron scripts/make-icon.mjs",
+    "seed": "tsx scripts/seed-test-data.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
