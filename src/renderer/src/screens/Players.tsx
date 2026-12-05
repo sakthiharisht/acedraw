@@ -151,7 +151,7 @@ function Row({ player: p, here }: { player: StoredPlayer; here: boolean }) {
         <select value={p.preferences.doublesFormat} onChange={(e) => pref({ doublesFormat: e.target.value as DoublesFormat })}>
           <option value="any">Any</option>
           <option value="mixed">Mixed</option>
-          <option value="same-gender">Men's / women's</option>
+          <option value="same-gender">Same gender</option>
         </select>
       </td>
       <td>

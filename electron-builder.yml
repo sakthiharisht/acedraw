@@ -1,0 +1,24 @@
+# Windows installer for AceDraw. Build with: npm run dist
+appId: app.acedraw.desktop
+productName: AceDraw
+copyright: AceDraw
+directories:
+  buildResources: build
+  output: release
+files:
+  - out/**
+  - package.json
+asar: true
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icon.png
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: AceDraw
+  artifactName: AceDraw-Setup-${version}.${ext}

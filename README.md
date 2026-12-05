@@ -18,7 +18,11 @@ Phase 1, in testing on the `alpha` branch: draw engine, club database, check-in,
 - **Settings** (PIN): club name, round length and the organiser PIN.
 - **Board**: opens on the second monitor, full screen. Shows the courts, the countdown and who's sitting out, and rings the bell when time is up.
 
-## Running it
+## Installing on Windows
+
+`npm run dist` builds `release/AceDraw-Setup-<version>.exe`. Run it on the club PC; it adds AceDraw to the Start menu and the desktop. The installer isn't code-signed yet, so Windows SmartScreen will warn the first time: choose **More info**, then **Run anyway**.
+
+## Running it from source
 
 Requires Node.js 22 or later.
 
@@ -45,7 +49,7 @@ npm run typecheck # check types
 npm run sim       # simulate weeks of club nights and report draw quality
 ```
 
-To check the screens without clicking through them, build and run with `ACEDRAW_CAPTURE_DIR` set. With an empty data folder, AceDraw sets up a demo night, walks through each screen, saves screenshots there and quits:
+To check the screens without clicking through them, build and run with `ACEDRAW_CAPTURE_DIR` set and a new, empty data folder. AceDraw sets up a demo night, walks through each screen, saves screenshots there and quits. It refuses to run on a data folder that already has players:
 
 ```sh
 npm run build

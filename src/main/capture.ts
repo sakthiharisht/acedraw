@@ -14,16 +14,20 @@ function loaded(win: BrowserWindow): Promise<void> {
 /**
  * Development aid, run only when ACEDRAW_CAPTURE_DIR is set: sets up a demo
  * club night in an empty database, walks through the screens the way people
- * use them, screenshots each step, then quits.
+ * use them, screenshots each step, then quits. It swaps players, rings the
+ * bell and sets a PIN, so it refuses to run on a database that has players.
  */
 export async function runCapture(club: ClubService, main: BrowserWindow, board: BrowserWindow, dir: string) {
-  mkdirSync(dir, { recursive: true });
-  if (club.getState().players.length === 0) {
-    club.addDemoPlayers(40);
-    for (const p of club.getState().players.slice(0, 23)) club.checkIn(p.id);
-    club.makeDraft();
-    club.publish();
+  if (club.getState().players.length > 0) {
+    console.error('Capture mode needs an empty data folder: set ACEDRAW_DATA_DIR to a new folder.');
+    app.exit(1);
+    return;
   }
+  mkdirSync(dir, { recursive: true });
+  club.addDemoPlayers(40);
+  for (const p of club.getState().players.slice(0, 23)) club.checkIn(p.id);
+  club.makeDraft();
+  club.publish();
   await Promise.all([loaded(main), loaded(board)]);
   await wait(1000);
 
