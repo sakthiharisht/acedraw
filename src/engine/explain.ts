@@ -129,6 +129,20 @@ export function explainCourt(ctx: ExplainContext, kind: CourtKind, teams: [numbe
     });
   }
 
+  // Singles is opt-in; the organiser may still put someone there by hand.
+  if (kind === 'singles') {
+    for (const p of everyone) {
+      if (!players[p]!.preferences.singles) {
+        warnings.push({
+          code: 'singles-unwilling',
+          severity: 'amber',
+          message: `${name(p)} hasn't opted in to singles`,
+          players: [id(p)],
+        });
+      }
+    }
+  }
+
   // Mixed or same-gender wishes.
   if (kind === 'doubles') {
     const [a, b] = teams[0] as [number, number];

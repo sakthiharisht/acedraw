@@ -8,10 +8,13 @@ import { construct, improve, type SearchContext } from './search';
 import type {
   Court,
   CourtAssignment,
+  CourtId,
   CourtKind,
+  DrawConfig,
   DrawInput,
   DrawResult,
   DrawWarning,
+  Player,
   PlayerId,
   Teams,
 } from './types';
@@ -20,58 +23,49 @@ export class DrawInputError extends Error {
   override name = 'DrawInputError';
 }
 
-/** Makes the best draw it can for one round. Same input and seed, same draw. */
-export function makeDraw(input: DrawInput): DrawResult {
-  const started = performance.now();
+/** A draw as the organiser sees it: who is on which court, and who sits out. */
+export interface DrawLayout {
+  courts: { courtId: CourtId; teams: Teams; locked?: boolean }[];
+  sittingOut: PlayerId[];
+}
+
+/** What every draw needs, built once from the input. */
+interface Setup {
+  config: DrawConfig;
+  players: readonly Player[];
+  indexOf: Map<PlayerId, number>;
+  courtById: Map<CourtId, Court>;
+  requestedPartner: Int32Array;
+  apartPairs: [number, number][];
+  apart: Set<string>;
+  history: HistoryIndex;
+}
+
+/** One court of a finished draw, by player index. */
+interface Placement {
+  court: Court;
+  /** Index among the courts the search used, for pins; -1 when not searched. */
+  searchIndex: number;
+  kind: CourtKind;
+  teams: [number[], number[]];
+  locked: boolean;
+}
+
+function setup(input: DrawInput): Setup {
   const config = resolveConfig(input.config);
   const players = input.players;
-  const warnings: DrawWarning[] = [];
-
   const indexOf = new Map<PlayerId, number>();
   players.forEach((p, i) => {
     if (indexOf.has(p.id)) throw new DrawInputError(`Player ${p.id} is listed twice`);
     indexOf.set(p.id, i);
   });
-  const courtById = new Map<string, Court>();
+  const courtById = new Map<CourtId, Court>();
   for (const court of input.courts) {
     if (courtById.has(court.id)) throw new DrawInputError(`Court ${court.id} is listed twice`);
     courtById.set(court.id, court);
   }
+
   const n = players.length;
-  const name = (p: number) => players[p]!.name;
-  const ignore = (message: string, ids: PlayerId[]) =>
-    warnings.push({ code: 'lock-ignored', severity: 'amber', message, players: ids });
-
-  // Courts the organiser locked are kept exactly as they are.
-  const lockedPlayers = new Set<number>();
-  const lockedCourts = new Map<string, [number[], number[]]>();
-  for (const lock of input.locks?.courts ?? []) {
-    const court = courtById.get(lock.courtId);
-    const teams = lock.teams.map((team) => team.map((id) => indexOf.get(id))) as [
-      (number | undefined)[],
-      (number | undefined)[],
-    ];
-    const all = [...teams[0], ...teams[1]];
-    const sizesOk =
-      (teams[0].length === 2 && teams[1].length === 2) || (teams[0].length === 1 && teams[1].length === 1);
-    if (
-      !court ||
-      lockedCourts.has(lock.courtId) ||
-      !sizesOk ||
-      all.some((p) => p === undefined || lockedPlayers.has(p))
-    ) {
-      ignore(`The lock on ${court?.name ?? 'a court that is not available'} was skipped`, lock.teams.flat());
-      continue;
-    }
-    for (const p of all) lockedPlayers.add(p!);
-    lockedCourts.set(lock.courtId, teams as [number[], number[]]);
-  }
-
-  const free = players.map((_, i) => i).filter((p) => !lockedPlayers.has(p));
-  const freeCourts = input.courts.filter((c) => !lockedCourts.has(c.id));
-  const isFree = (p: number | undefined): p is number => p !== undefined && !lockedPlayers.has(p);
-
-  // Partner requests and keep-apart requests.
   const requestedPartner = new Int32Array(n).fill(-1);
   const apartPairs: [number, number][] = [];
   const apart = new Set<string>();
@@ -88,13 +82,59 @@ export function makeDraw(input: DrawInput): DrawResult {
     }
   }
 
+  const history = new HistoryIndex(n, indexOf, input.history ?? [], config);
+  return { config, players, indexOf, courtById, requestedPartner, apartPairs, apart, history };
+}
+
+const noRules = (n: number): HardRules => ({
+  pinnedCourt: new Int32Array(n).fill(-1),
+  lockedPartner: new Int32Array(n).fill(-1),
+});
+
+/** Makes the best draw it can for one round. Same input and seed, same draw. */
+export function makeDraw(input: DrawInput): DrawResult {
+  const started = performance.now();
+  const s = setup(input);
+  const { config, players, indexOf, courtById } = s;
+  const n = players.length;
+  const warnings: DrawWarning[] = [];
+  const name = (p: number) => players[p]!.name;
+  const ignore = (message: string, ids: PlayerId[]) =>
+    warnings.push({ code: 'lock-ignored', severity: 'amber', message, players: ids });
+
+  // Courts the organiser locked are kept exactly as they are.
+  const lockedPlayers = new Set<number>();
+  const lockedCourts = new Map<CourtId, [number[], number[]]>();
+  for (const lock of input.locks?.courts ?? []) {
+    const court = courtById.get(lock.courtId);
+    const teams = lock.teams.map((team) => team.map((id) => indexOf.get(id))) as [
+      (number | undefined)[],
+      (number | undefined)[],
+    ];
+    const all = [...teams[0], ...teams[1]];
+    const sizesOk =
+      (teams[0].length === 2 && teams[1].length === 2) || (teams[0].length === 1 && teams[1].length === 1);
+    if (!court || lockedCourts.has(lock.courtId) || !sizesOk || all.some((p) => p === undefined || lockedPlayers.has(p))) {
+      ignore(`The lock on ${court?.name ?? 'a court that is not available'} was skipped`, lock.teams.flat());
+      continue;
+    }
+    for (const p of all) lockedPlayers.add(p!);
+    lockedCourts.set(lock.courtId, teams as [number[], number[]]);
+  }
+
+  const free = players.map((_, i) => i).filter((p) => !lockedPlayers.has(p));
+  const freeCourts = input.courts.filter((c) => !lockedCourts.has(c.id));
+  const isFree = (p: number | undefined): p is number => p !== undefined && !lockedPlayers.has(p);
+
   // Locked partners.
-  const lockedPartner = new Int32Array(n).fill(-1);
+  const rules = noRules(n);
+  const { lockedPartner, pinnedCourt } = rules;
   for (const [idA, idB] of input.locks?.partners ?? []) {
     const a = indexOf.get(idA);
     const b = indexOf.get(idB);
     if (!isFree(a) || !isFree(b) || a === b || lockedPartner[a] !== -1 || lockedPartner[b] !== -1) {
-      ignore(`The lock keeping ${a !== undefined ? name(a) : idA} & ${b !== undefined ? name(b) : idB} together was skipped`, [idA, idB]);
+      const label = (p: number | undefined, id: PlayerId) => (p !== undefined ? name(p) : id);
+      ignore(`The lock keeping ${label(a, idA)} & ${label(b, idB)} together was skipped`, [idA, idB]);
       continue;
     }
     lockedPartner[a] = b;
@@ -110,13 +150,13 @@ export function makeDraw(input: DrawInput): DrawResult {
     }
     return [{ p, courtId: pin.courtId }];
   });
+  const pinnedCourtIds = new Set(pinRequests.map((r) => r.courtId));
   const willing = free.filter((p) => players[p]!.preferences.singles && lockedPartner[p] === -1).length;
   const plan = planCourts(free.length, freeCourts.length, willing, config.allowSingles);
-  const usedCourts = chooseCourts(freeCourts, plan.doubles + plan.singles, new Set(pinRequests.map((r) => r.courtId)));
-  const kinds = assignKinds(usedCourts, plan.doubles, new Set(pinRequests.map((r) => r.courtId)));
+  const usedCourts = chooseCourts(freeCourts, plan.doubles + plan.singles, pinnedCourtIds);
+  const kinds = assignKinds(usedCourts, plan.doubles, pinnedCourtIds);
 
   // Pins that fit: the court is in use, has room, and singles pins are for willing players.
-  const pinnedCourt = new Int32Array(n).fill(-1);
   const pinCount = new Map<number, number>();
   for (const { p, courtId } of pinRequests) {
     const court = usedCourts.findIndex((c) => c.id === courtId);
@@ -134,9 +174,7 @@ export function makeDraw(input: DrawInput): DrawResult {
     pinCount.set(court, (pinCount.get(court) ?? 0) + 1);
   }
 
-  const history = new HistoryIndex(n, indexOf, input.history ?? [], config);
-  const rules: HardRules = { pinnedCourt, lockedPartner };
-  const model = new CostModel(players, history, config, requestedPartner, apartPairs, rules);
+  const model = new CostModel(players, s.history, config, s.requestedPartner, s.apartPairs, rules);
   const layout = buildLayout(kinds, plan.sittingOut);
   const random = createRandom(input.seed ?? 1);
   const ctx: SearchContext = { model, layout, courtIds: usedCourts.map((c) => c.id), rules, free, random };
@@ -162,57 +200,169 @@ export function makeDraw(input: DrawInput): DrawResult {
     if (!best || result.cost < best.cost) best = result;
   }
 
-  // Build the result in the courts' display order.
-  const explainCtx: ExplainContext = { players, model, history, config, apart };
-  const ids = (team: number[]) => team.map((p) => players[p]!.id);
-  const assignments: CourtAssignment[] = [];
-  let totalCost = 0;
+  const placements: Placement[] = [];
   for (const court of input.courts) {
     const locked = lockedCourts.get(court.id);
     const used = usedCourts.findIndex((c) => c.id === court.id);
-    let teams: [number[], number[]];
-    let kind: CourtKind;
-    let cost: number;
     if (locked) {
-      teams = locked;
-      kind = locked[0].length === 2 ? 'doubles' : 'singles';
-      const flat = [...locked[0], ...locked[1]];
-      // A locked court may break rules the search keeps (singles for someone who
-      // didn't opt in, say); the organiser chose it, so it adds no cost.
-      const lockedCost = model.courtCost(flat, kind, -1, court.id);
-      cost = Number.isFinite(lockedCost) ? lockedCost : 0;
+      placements.push({ court, searchIndex: -1, kind: locked[0].length === 2 ? 'doubles' : 'singles', teams: locked, locked: true });
     } else if (used !== -1) {
       const start = layout.starts[used]!;
       const flat = Array.from(best!.slots.subarray(start, start + layout.sizes[used]!));
-      kind = kinds[used]!;
-      teams = kind === 'doubles' ? [flat.slice(0, 2), flat.slice(2, 4)] : [flat.slice(0, 1), flat.slice(1, 2)];
-      cost = model.courtCost(flat, kind, used, court.id);
-    } else {
-      continue;
+      const kind = kinds[used]!;
+      const teams: [number[], number[]] =
+        kind === 'doubles' ? [flat.slice(0, 2), flat.slice(2, 4)] : [flat.slice(0, 1), flat.slice(1, 2)];
+      placements.push({ court, searchIndex: used, kind, teams, locked: false });
     }
-    teams = orderTeams(teams, (p) => players[p]!.level);
-    const courtWarnings = explainCourt(explainCtx, kind, teams);
+  }
+  const bench = Array.from(best!.slots.subarray(layout.benchStart));
+  const unused = input.courts.filter((c) => !placements.some((p) => p.court.id === c.id)).map((c) => c.id);
+  return describe(s, model, placements, bench, warnings, unused, { moves, ms: Math.round(performance.now() - started) });
+}
+
+/**
+ * Scores and explains a draw the organiser has changed by hand, without
+ * searching. Courts and players must be in the input.
+ */
+export function evaluateDraw(input: DrawInput, draw: DrawLayout): DrawResult {
+  const started = performance.now();
+  const s = setup(input);
+  const model = new CostModel(s.players, s.history, s.config, s.requestedPartner, s.apartPairs, noRules(s.players.length));
+  const { placements, bench } = toPlacements(s, draw);
+  const unused = input.courts.filter((c) => !placements.some((p) => p.court.id === c.id)).map((c) => c.id);
+  return describe(s, model, placements, bench, [], unused, { moves: 0, ms: Math.round(performance.now() - started) });
+}
+
+export interface FixSuggestion {
+  /** Swap these two players: one on the court being fixed, one elsewhere. */
+  swap: [PlayerId, PlayerId];
+  /** How much better the whole draw scores after the swap. */
+  improvement: number;
+  result: DrawResult;
+}
+
+/**
+ * "Fix this court": the single swap involving a player on this court that
+ * most improves the whole draw, or null if no swap helps.
+ */
+export function suggestFix(input: DrawInput, draw: DrawLayout, courtId: CourtId): FixSuggestion | null {
+  const s = setup(input);
+  const model = new CostModel(s.players, s.history, s.config, s.requestedPartner, s.apartPairs, noRules(s.players.length));
+  const { placements, bench } = toPlacements(s, draw);
+  const target = placements.find((p) => p.court.id === courtId);
+  if (!target || target.locked) return null;
+
+  const total = () =>
+    placements.reduce((sum, p) => sum + courtCost(model, p), 0) + bench.reduce((sum, p) => sum + model.benchCost(p), 0);
+
+  // Every position a player can be in: a team slot on an unlocked court, or the bench.
+  type Spot = { list: number[]; index: number };
+  const spots: Spot[] = [];
+  for (const p of placements) {
+    if (p.locked) continue;
+    for (const team of p.teams) team.forEach((_, index) => spots.push({ list: team, index }));
+  }
+  bench.forEach((_, index) => spots.push({ list: bench, index }));
+  const onTarget = spots.filter((spot) => target.teams.includes(spot.list));
+
+  const before = total();
+  let best: { a: Spot; b: Spot; cost: number } | undefined;
+  for (const a of onTarget) {
+    for (const b of spots) {
+      if (a.list === b.list) continue;
+      swapSpots(a, b);
+      const cost = total();
+      swapSpots(a, b);
+      if (Number.isFinite(cost) && cost < before - 1e-9 && (!best || cost < best.cost)) best = { a, b, cost };
+    }
+  }
+  if (!best) return null;
+
+  const ids: [PlayerId, PlayerId] = [s.players[best.a.list[best.a.index]!]!.id, s.players[best.b.list[best.b.index]!]!.id];
+  return { swap: ids, improvement: before - best.cost, result: evaluateDraw(input, swapInLayout(draw, ids[0], ids[1])) };
+}
+
+/** Swaps two players anywhere in a draw: courts or sitting out. */
+export function swapInLayout(draw: DrawLayout, a: PlayerId, b: PlayerId): DrawLayout {
+  const swapId = (id: PlayerId) => (id === a ? b : id === b ? a : id);
+  return {
+    courts: draw.courts.map((c) => ({ ...c, teams: [c.teams[0].map(swapId), c.teams[1].map(swapId)] as Teams })),
+    sittingOut: draw.sittingOut.map(swapId),
+  };
+}
+
+function swapSpots(a: { list: number[]; index: number }, b: { list: number[]; index: number }): void {
+  const x = a.list[a.index]!;
+  a.list[a.index] = b.list[b.index]!;
+  b.list[b.index] = x;
+}
+
+function toPlacements(s: Setup, draw: DrawLayout): { placements: Placement[]; bench: number[] } {
+  const seen = new Set<number>();
+  const index = (id: PlayerId) => {
+    const p = s.indexOf.get(id);
+    if (p === undefined) throw new DrawInputError(`Player ${id} is not in this draw's players`);
+    if (seen.has(p)) throw new DrawInputError(`Player ${id} is in the draw twice`);
+    seen.add(p);
+    return p;
+  };
+  const placements = draw.courts.map((c): Placement => {
+    const teams = [c.teams[0].map(index), c.teams[1].map(index)] as [number[], number[]];
+    const doubles = teams[0].length === 2 && teams[1].length === 2;
+    if (!doubles && !(teams[0].length === 1 && teams[1].length === 1)) {
+      throw new DrawInputError(`Court ${c.courtId} needs 2 or 4 players`);
+    }
+    const court = s.courtById.get(c.courtId) ?? { id: c.courtId, name: c.courtId };
+    return { court, searchIndex: -1, kind: doubles ? 'doubles' : 'singles', teams, locked: c.locked ?? false };
+  });
+  return { placements, bench: draw.sittingOut.map(index) };
+}
+
+/** A court's cost; a rule broken by hand (such as unwilling singles) counts as zero, and is warned about instead. */
+function courtCost(model: CostModel, p: Placement): number {
+  const cost = model.courtCost([...p.teams[0], ...p.teams[1]], p.kind, p.searchIndex, p.court.id);
+  return Number.isFinite(cost) ? cost : 0;
+}
+
+/** Turns placements into the result: courts in display order, with warnings and costs. */
+function describe(
+  s: Setup,
+  model: CostModel,
+  placements: Placement[],
+  bench: number[],
+  warnings: DrawWarning[],
+  unusedCourts: CourtId[],
+  stats: DrawResult['stats'],
+): DrawResult {
+  const { players, history } = s;
+  const name = (p: number) => players[p]!.name;
+  const ids = (team: number[]) => team.map((p) => players[p]!.id);
+  const explainCtx: ExplainContext = { players, model, history, config: s.config, apart: s.apart };
+
+  let totalCost = 0;
+  const courts: CourtAssignment[] = placements.map((placement) => {
+    const cost = courtCost(model, placement);
     totalCost += cost;
-    assignments.push({
-      courtId: court.id,
-      courtName: court.name,
-      kind,
+    const teams = orderTeams(placement.teams, (p) => players[p]!.level);
+    const courtWarnings = explainCourt(explainCtx, placement.kind, teams);
+    return {
+      courtId: placement.court.id,
+      courtName: placement.court.name,
+      kind: placement.kind,
       teams: [ids(teams[0]), ids(teams[1])] as Teams,
-      locked: locked !== undefined,
+      locked: placement.locked,
       status: statusOf(courtWarnings),
       warnings: courtWarnings,
       cost,
-    });
-  }
+    };
+  });
 
-  const sittingOut = Array.from(best!.slots.subarray(layout.benchStart)).sort((a, b) =>
-    name(a).localeCompare(name(b)),
-  );
+  const sittingOut = [...bench].sort((a, b) => name(a).localeCompare(name(b)));
   for (const p of sittingOut) totalCost += model.benchCost(p);
 
   // Draw-wide warnings: unfair sit-outs and unmet partner requests.
-  const playingFree = free.filter((p) => !sittingOut.includes(p));
-  const fewestSitOuts = Math.min(...playingFree.map((p) => history.sitOuts[p]!));
+  const playing = placements.flatMap((p) => (p.locked ? [] : [...p.teams[0], ...p.teams[1]]));
+  const fewestSitOuts = Math.min(...playing.map((p) => history.sitOuts[p]!));
   for (const p of sittingOut) {
     if (history.sitOuts[p]! > fewestSitOuts) {
       warnings.push({
@@ -224,16 +374,15 @@ export function makeDraw(input: DrawInput): DrawResult {
     }
   }
   const partnerOf = new Map<number, number>();
-  for (const a of assignments) {
-    if (a.kind !== 'doubles') continue;
-    for (const team of a.teams) {
-      const [x, y] = team.map((id) => indexOf.get(id)!) as [number, number];
+  for (const p of placements) {
+    if (p.kind !== 'doubles') continue;
+    for (const team of p.teams) {
+      const [x, y] = team as [number, number];
       partnerOf.set(x, y);
       partnerOf.set(y, x);
     }
   }
-  for (let p = 0; p < n; p++) {
-    const wanted = requestedPartner[p]!;
+  s.requestedPartner.forEach((wanted, p) => {
     if (wanted > p && partnerOf.get(p) !== wanted) {
       warnings.push({
         code: 'partner-request',
@@ -242,17 +391,15 @@ export function makeDraw(input: DrawInput): DrawResult {
         players: [players[p]!.id, players[wanted]!.id],
       });
     }
-  }
+  });
 
   return {
-    courts: assignments,
+    courts,
     sittingOut: sittingOut.map((p) => players[p]!.id),
-    unusedCourts: input.courts
-      .filter((c) => !lockedCourts.has(c.id) && !usedCourts.some((u) => u.id === c.id))
-      .map((c) => c.id),
+    unusedCourts,
     warnings,
     cost: totalCost,
-    stats: { moves, ms: Math.round(performance.now() - started) },
+    stats,
   };
 }
 

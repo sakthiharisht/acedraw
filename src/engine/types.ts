@@ -149,6 +149,7 @@ export type WarningCode =
   | 'apart-request'
   | 'partner-request'
   | 'sit-out-again'
+  | 'singles-unwilling'
   | 'lock-ignored';
 
 export interface DrawWarning {
