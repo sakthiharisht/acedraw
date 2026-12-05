@@ -1,0 +1,191 @@
+import { mkdtempSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ClubService } from './club';
+import { openDatabase } from './db/database';
+import { ClubRepo } from './db/repo';
+
+const NIGHT = new Date('2026-12-08T18:00:00+13:00');
+
+function setup() {
+  const repo = new ClubRepo(openDatabase(':memory:'));
+  const club = new ClubService(repo);
+  return { repo, club };
+}
+
+function addPlayers(club: ClubService, count: number, checkIn = true) {
+  const ratings = ['A', 'B', 'B', 'C'] as const;
+  return Array.from({ length: count }, (_, i) =>
+    club.addPlayer({ name: `Player ${String(i + 1).padStart(2, '0')}`, selfRating: ratings[i % 4]! }, checkIn),
+  );
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NIGHT);
+});
+afterEach(() => vi.useRealTimers());
+
+describe('first run', () => {
+  it('starts with six available courts and no session', () => {
+    const { club } = setup();
+    const state = club.getState();
+    expect(state.courts.map((c) => c.name)).toEqual(['Court 1', 'Court 2', 'Court 3', 'Court 4', 'Court 5', 'Court 6']);
+    expect(state.courts.every((c) => c.available)).toBe(true);
+    expect(state.session).toBeNull();
+    expect(state.roundMinutes).toBe(20);
+  });
+});
+
+describe('check-in', () => {
+  it('adds a new player as provisional at the middle of their self-rating', () => {
+    const { club } = setup();
+    const [ann] = addPlayers(club, 1);
+    expect(ann!.level).toBe(8);
+    expect(ann!.provisional).toBe(true);
+    const state = club.getState();
+    expect(state.session?.date).toBe('2026-12-08');
+    expect(state.present).toEqual([ann!.id]);
+  });
+
+  it('records check-out feedback and can check the same player back in', () => {
+    const { club, repo } = setup();
+    const [ann] = addPlayers(club, 1);
+    club.checkOut(ann!.id, 'just-right');
+    expect(club.getState().present).toEqual([]);
+    const row = repo.db.prepare('SELECT feedback FROM attendance').get() as { feedback: string };
+    expect(row.feedback).toBe('just-right');
+    club.checkIn(ann!.id);
+    expect(club.getState().present).toEqual([ann!.id]);
+  });
+
+  it('ends a session left open from an earlier day', () => {
+    const { repo } = setup();
+    repo.startSession('2026-12-01', '2026-12-01T05:00:00.000Z');
+    const club = new ClubService(repo);
+    expect(club.getState().session).toBeNull();
+  });
+});
+
+describe('a club night', () => {
+  it('drafts, publishes, rings the bell and drafts the next round without repeats', () => {
+    const { club } = setup();
+    addPlayers(club, 20);
+    club.makeDraft();
+    const draft1 = club.getState().draft!;
+    expect(draft1.courts).toHaveLength(5);
+
+    club.publish();
+    let state = club.getState();
+    expect(state.current?.number).toBe(1);
+    expect(state.current?.courts).toHaveLength(5);
+    expect(state.current?.courts[0]!.courtName).toBe('Court 1');
+    expect(Date.parse(state.current!.endsAt) - NIGHT.getTime()).toBe(20 * 60_000);
+    expect(state.draft).not.toBeNull();
+
+    const partners = (courts: { teams: string[][] }[]) =>
+      courts.flatMap((c) => c.teams.map((t) => [...t].sort().join('+')));
+    const round1 = new Set(partners(state.current!.courts));
+    expect(partners(state.draft!.courts).filter((p) => round1.has(p))).toEqual([]);
+
+    const bell = vi.fn();
+    club.onBell(bell);
+    vi.advanceTimersByTime(20 * 60_000);
+    expect(bell).toHaveBeenCalledOnce();
+    state = club.getState();
+    expect(state.current?.endedAt).not.toBeNull();
+
+    club.publish();
+    expect(club.getState().current?.number).toBe(2);
+  });
+
+  it("keeps the organiser's swaps when someone new checks in", () => {
+    const { club } = setup();
+    addPlayers(club, 16);
+    club.makeDraft();
+    const before = club.getState().draft!;
+    const [a] = before.courts[0]!.teams[0];
+    const [b] = before.courts[1]!.teams[0];
+    club.swapPlayers(a!, b!);
+    const edited = club.getState().draft!;
+    expect(edited.swaps).toBe(1);
+    expect(edited.editedCourts.sort()).toEqual([before.courts[0]!.courtId, before.courts[1]!.courtId].sort());
+    const editedTeams = edited.courts.slice(0, 2).map((c) => c.teams.map((t) => [...t].sort()).sort());
+
+    addPlayers(club, 4);
+    const after = club.getState().draft!;
+    expect(after.courts).toHaveLength(5);
+    const kept = after.courts
+      .filter((c) => edited.editedCourts.includes(c.courtId))
+      .map((c) => c.teams.map((t) => [...t].sort()).sort());
+    expect(kept).toEqual(editedTeams);
+    expect(after.swaps).toBe(1);
+  });
+
+  it('redraws a court that loses a player, even if the organiser changed it', () => {
+    const { club } = setup();
+    addPlayers(club, 17);
+    club.makeDraft();
+    const draft = club.getState().draft!;
+    const court = draft.courts[0]!;
+    club.toggleCourtLock(court.courtId);
+    expect(club.getState().draft!.lockedCourts).toEqual([court.courtId]);
+    club.checkOut(court.teams[0][0]!);
+    const after = club.getState().draft!;
+    expect(after.lockedCourts).toEqual([]);
+    expect(after.courts.flatMap((c) => c.teams.flat())).not.toContain(court.teams[0][0]);
+  });
+
+  it('stops using a court the organiser marks unavailable', () => {
+    const { club } = setup();
+    addPlayers(club, 24);
+    club.makeDraft();
+    club.setCourtAvailable('court-3', false);
+    const draft = club.getState().draft!;
+    expect(draft.courts.map((c) => c.courtId)).not.toContain('court-3');
+    expect(draft.sittingOut).toHaveLength(4);
+  });
+
+  it('remembers last week when drawing this week', () => {
+    const { club, repo } = setup();
+    const players = addPlayers(club, 8);
+    club.makeDraft();
+    club.publish();
+    club.endSession();
+
+    vi.setSystemTime(new Date(NIGHT.getTime() + 7 * 86_400_000));
+    for (const p of players) club.checkIn(p.id);
+    const session = club.getState().session!;
+    const history = repo.history(session.id, session.date, 28);
+    expect(history).toHaveLength(1);
+    expect(history[0]!.thisSession).toBe(false);
+    expect(history[0]!.daysAgo).toBe(7);
+  });
+});
+
+describe('organiser PIN', () => {
+  it('lets anyone in until a PIN is set, then checks it', () => {
+    const { club } = setup();
+    expect(club.verifyPin('')).toBe(true);
+    club.setOrganiserPin('4321');
+    expect(club.getState().organiserPinSet).toBe(true);
+    expect(club.verifyPin('1111')).toBe(false);
+    expect(club.verifyPin('4321')).toBe(true);
+    expect(() => club.setOrganiserPin('9999', 'wrong')).toThrow(/current PIN/);
+    club.setOrganiserPin('9999', '4321');
+    expect(club.verifyPin('9999')).toBe(true);
+  });
+});
+
+describe('backups', () => {
+  it('writes a complete copy of the database', () => {
+    const { repo } = setup();
+    const file = join(mkdtempSync(join(tmpdir(), 'acedraw-')), 'backup.db');
+    repo.backupTo(file);
+    expect(existsSync(file)).toBe(true);
+    const copy = new ClubRepo(openDatabase(file));
+    expect(copy.listCourts()).toHaveLength(6);
+    copy.db.close();
+  });
+});

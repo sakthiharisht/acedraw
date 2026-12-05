@@ -1,0 +1,382 @@
+import { randomUUID } from 'node:crypto';
+import type { DatabaseSync } from 'node:sqlite';
+import type { CourtAssignment, PairRequest, PastRound, PlayerId } from '../../engine';
+import {
+  SELF_RATING_LEVEL,
+  type Feedback,
+  type NewPlayer,
+  type PlayerChanges,
+  type PublishedCourt,
+  type PublishedRound,
+  type Session,
+  type StoredCourt,
+  type StoredPlayer,
+} from '../../shared/types';
+import { transaction } from './database';
+
+type Row = Record<string, unknown>;
+
+/** All reads and writes of club data. Times are ISO strings; dates are local YYYY-MM-DD. */
+export class ClubRepo {
+  constructor(readonly db: DatabaseSync) {}
+
+  // Players
+
+  listPlayers(includeInactive = false): StoredPlayer[] {
+    const rows = this.db
+      .prepare(`SELECT * FROM players ${includeInactive ? '' : 'WHERE active = 1'} ORDER BY name COLLATE NOCASE`)
+      .all() as Row[];
+    return rows.map(toPlayer);
+  }
+
+  getPlayer(id: PlayerId): StoredPlayer | undefined {
+    const row = this.db.prepare('SELECT * FROM players WHERE id = ?').get(id) as Row | undefined;
+    return row ? toPlayer(row) : undefined;
+  }
+
+  addPlayer(input: NewPlayer, now: string): StoredPlayer {
+    const name = input.name.trim();
+    if (!name) throw new Error('A player needs a name');
+    const id = randomUUID();
+    const prefs = input.preferences ?? {};
+    this.db
+      .prepare(
+        `INSERT INTO players (id, name, level, provisional, gender, play_with_stronger, play_with_weaker,
+           game_style, singles, doubles_format, wtn_doubles, created_at, updated_at)
+         VALUES (:id, :name, :level, 1, :gender, :stronger, :weaker, :style, :singles, :format, :wtn, :now, :now)`,
+      )
+      .run({
+        id,
+        name,
+        level: SELF_RATING_LEVEL[input.selfRating],
+        gender: input.gender ?? null,
+        stronger: bit(prefs.playWithStronger ?? true),
+        weaker: bit(prefs.playWithWeaker ?? true),
+        style: prefs.gameStyle ?? 'either',
+        singles: bit(prefs.singles ?? false),
+        format: prefs.doublesFormat ?? 'any',
+        wtn: input.wtnDoubles ?? null,
+        now,
+      });
+    return this.getPlayer(id)!;
+  }
+
+  updatePlayer(id: PlayerId, changes: PlayerChanges, now: string): StoredPlayer {
+    const current = this.getPlayer(id);
+    if (!current) throw new Error(`No player ${id}`);
+    const prefs = { ...current.preferences, ...changes.preferences };
+    const next = { ...current, ...changes, preferences: prefs };
+    if (!next.name.trim()) throw new Error('A player needs a name');
+    this.db
+      .prepare(
+        `UPDATE players SET name = :name, level = :level, provisional = :provisional, gender = :gender,
+           play_with_stronger = :stronger, play_with_weaker = :weaker, game_style = :style, singles = :singles,
+           doubles_format = :format, wtn_doubles = :wtn, notes = :notes, active = :active, updated_at = :now
+         WHERE id = :id`,
+      )
+      .run({
+        id,
+        name: next.name.trim(),
+        level: next.level,
+        provisional: bit(next.provisional),
+        gender: next.gender ?? null,
+        stronger: bit(prefs.playWithStronger),
+        weaker: bit(prefs.playWithWeaker),
+        style: prefs.gameStyle,
+        singles: bit(prefs.singles),
+        format: prefs.doublesFormat,
+        wtn: next.wtnDoubles,
+        notes: next.notes,
+        active: bit(next.active),
+        now,
+      });
+    return this.getPlayer(id)!;
+  }
+
+  // Courts
+
+  listCourts(): StoredCourt[] {
+    const rows = this.db.prepare('SELECT * FROM courts ORDER BY sort_order').all() as Row[];
+    return rows.map((r) => ({
+      id: r.id as string,
+      name: r.name as string,
+      sortOrder: r.sort_order as number,
+      available: r.available === 1,
+    }));
+  }
+
+  /** Creates Court 1 to Court n the first time the app runs. */
+  ensureCourts(count: number): void {
+    const existing = this.db.prepare('SELECT COUNT(*) AS n FROM courts').get() as { n: number };
+    if (existing.n > 0) return;
+    const insert = this.db.prepare('INSERT INTO courts (id, name, sort_order) VALUES (?, ?, ?)');
+    transaction(this.db, () => {
+      for (let i = 1; i <= count; i++) insert.run(`court-${i}`, `Court ${i}`, i);
+    });
+  }
+
+  setCourtAvailable(id: string, available: boolean): void {
+    this.db.prepare('UPDATE courts SET available = ? WHERE id = ?').run(bit(available), id);
+  }
+
+  // Sessions and attendance
+
+  /** The session still open, if any. */
+  openSession(): Session | undefined {
+    const row = this.db
+      .prepare('SELECT * FROM sessions WHERE ended_at IS NULL ORDER BY started_at DESC LIMIT 1')
+      .get() as Row | undefined;
+    return row ? toSession(row) : undefined;
+  }
+
+  startSession(date: string, now: string): Session {
+    const id = randomUUID();
+    this.db.prepare('INSERT INTO sessions (id, date, started_at) VALUES (?, ?, ?)').run(id, date, now);
+    return toSession(this.db.prepare('SELECT * FROM sessions WHERE id = ?').get(id) as Row);
+  }
+
+  /** Ends the session: everyone still here is checked out, and any round still running ends. */
+  endSession(id: string, now: string): void {
+    transaction(this.db, () => {
+      this.db.prepare('UPDATE attendance SET checked_out_at = ? WHERE session_id = ? AND checked_out_at IS NULL').run(now, id);
+      this.db.prepare('UPDATE rounds SET ended_at = ? WHERE session_id = ? AND ended_at IS NULL').run(now, id);
+      this.db.prepare('UPDATE sessions SET ended_at = ? WHERE id = ?').run(now, id);
+    });
+  }
+
+  checkIn(sessionId: string, playerId: PlayerId, now: string): void {
+    this.db
+      .prepare(
+        `INSERT INTO attendance (session_id, player_id, checked_in_at) VALUES (?, ?, ?)
+         ON CONFLICT (session_id, player_id) DO UPDATE SET checked_out_at = NULL`,
+      )
+      .run(sessionId, playerId, now);
+  }
+
+  checkOut(sessionId: string, playerId: PlayerId, now: string, feedback?: Feedback): void {
+    this.db
+      .prepare(
+        `UPDATE attendance SET checked_out_at = ?, feedback = COALESCE(?, feedback)
+         WHERE session_id = ? AND player_id = ?`,
+      )
+      .run(now, feedback ?? null, sessionId, playerId);
+  }
+
+  presentPlayerIds(sessionId: string): PlayerId[] {
+    const rows = this.db
+      .prepare('SELECT player_id FROM attendance WHERE session_id = ? AND checked_out_at IS NULL ORDER BY checked_in_at')
+      .all(sessionId) as Row[];
+    return rows.map((r) => r.player_id as string);
+  }
+
+  // Rounds
+
+  publishRound(
+    sessionId: string,
+    round: {
+      courts: Pick<CourtAssignment, 'courtId' | 'kind' | 'teams'>[];
+      sittingOut: PlayerId[];
+      engineDraft: unknown;
+      swaps: number;
+      endsAt: string;
+    },
+    now: string,
+  ): string {
+    return transaction(this.db, () => {
+      this.db.prepare('UPDATE rounds SET ended_at = ? WHERE session_id = ? AND ended_at IS NULL').run(now, sessionId);
+      const last = this.db.prepare('SELECT MAX(number) AS n FROM rounds WHERE session_id = ?').get(sessionId) as {
+        n: number | null;
+      };
+      const roundId = randomUUID();
+      this.db
+        .prepare(
+          `INSERT INTO rounds (id, session_id, number, published_at, ends_at, engine_draft, swaps)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(roundId, sessionId, (last.n ?? 0) + 1, now, round.endsAt, JSON.stringify(round.engineDraft), round.swaps);
+      const insertMatch = this.db.prepare('INSERT INTO matches (id, round_id, court_id, kind) VALUES (?, ?, ?, ?)');
+      const insertPlayer = this.db.prepare('INSERT INTO match_players (match_id, player_id, team) VALUES (?, ?, ?)');
+      for (const court of round.courts) {
+        const matchId = randomUUID();
+        insertMatch.run(matchId, roundId, court.courtId, court.kind);
+        court.teams.forEach((team, t) => team.forEach((p) => insertPlayer.run(matchId, p, t)));
+      }
+      const insertSitOut = this.db.prepare('INSERT INTO sit_outs (round_id, player_id) VALUES (?, ?)');
+      for (const p of round.sittingOut) insertSitOut.run(roundId, p);
+      return roundId;
+    });
+  }
+
+  endRound(roundId: string, now: string): void {
+    this.db.prepare('UPDATE rounds SET ended_at = ? WHERE id = ? AND ended_at IS NULL').run(now, roundId);
+  }
+
+  /** The session's most recent round, with its courts in display order. */
+  latestRound(sessionId: string): PublishedRound | undefined {
+    const row = this.db
+      .prepare('SELECT * FROM rounds WHERE session_id = ? ORDER BY number DESC LIMIT 1')
+      .get(sessionId) as Row | undefined;
+    if (!row) return undefined;
+    const { matches, sitOuts } = this.roundDetails([row.id as string]);
+    return {
+      id: row.id as string,
+      number: row.number as number,
+      publishedAt: row.published_at as string,
+      endsAt: row.ends_at as string,
+      endedAt: (row.ended_at as string | null) ?? null,
+      courts: matches.get(row.id as string) ?? [],
+      sittingOut: sitOuts.get(row.id as string) ?? [],
+    };
+  }
+
+  /** Sessions with their round count and attendance, newest first. */
+  recentSessions(limit: number): (Session & { rounds: number; players: number })[] {
+    const rows = this.db
+      .prepare(
+        `SELECT s.*, (SELECT COUNT(*) FROM rounds r WHERE r.session_id = s.id) AS rounds,
+                (SELECT COUNT(*) FROM attendance a WHERE a.session_id = s.id) AS players
+         FROM sessions s ORDER BY s.started_at DESC LIMIT ?`,
+      )
+      .all(limit) as Row[];
+    return rows.map((r) => ({ ...toSession(r), rounds: r.rounds as number, players: r.players as number }));
+  }
+
+  /**
+   * Match history for the engine: every round of the current session, plus
+   * rounds from sessions in the last `lookbackDays` days.
+   */
+  history(currentSessionId: string | undefined, today: string, lookbackDays: number): PastRound[] {
+    const since = addDays(today, -lookbackDays);
+    const rows = this.db
+      .prepare(
+        `SELECT r.id, r.number, r.session_id, s.date FROM rounds r JOIN sessions s ON s.id = r.session_id
+         WHERE s.id = ? OR s.date >= ? ORDER BY s.date, s.started_at, r.number`,
+      )
+      .all(currentSessionId ?? '', since) as Row[];
+    const { matches, sitOuts } = this.roundDetails(rows.map((r) => r.id as string));
+    return rows.map((r) => {
+      const thisSession = r.session_id === currentSessionId;
+      return {
+        thisSession,
+        daysAgo: thisSession ? 0 : Math.max(1, daysBetween(r.date as string, today)),
+        roundNumber: r.number as number,
+        matches: (matches.get(r.id as string) ?? []).map(({ courtId, teams }) => ({ courtId, teams })),
+        sittingOut: sitOuts.get(r.id as string) ?? [],
+      };
+    });
+  }
+
+  private roundDetails(roundIds: string[]) {
+    const matches = new Map<string, PublishedCourt[]>();
+    const sitOuts = new Map<string, PlayerId[]>();
+    if (roundIds.length === 0) return { matches, sitOuts };
+    const ids = JSON.stringify(roundIds);
+    const matchRows = this.db
+      .prepare(
+        `SELECT m.id, m.round_id, m.court_id, COALESCE(c.name, m.court_id) AS court_name, m.kind, mp.player_id, mp.team
+         FROM matches m JOIN match_players mp ON mp.match_id = m.id
+         LEFT JOIN courts c ON c.id = m.court_id
+         WHERE m.round_id IN (SELECT value FROM json_each(?))
+         ORDER BY c.sort_order, mp.team, mp.rowid`,
+      )
+      .all(ids) as Row[];
+    const byMatch = new Map<string, PublishedCourt & { roundId: string }>();
+    for (const r of matchRows) {
+      let match = byMatch.get(r.id as string);
+      if (!match) {
+        match = {
+          roundId: r.round_id as string,
+          courtId: r.court_id as string,
+          courtName: r.court_name as string,
+          kind: r.kind as PublishedCourt['kind'],
+          teams: [[], []],
+        };
+        byMatch.set(r.id as string, match);
+      }
+      match.teams[r.team as 0 | 1].push(r.player_id as string);
+    }
+    for (const { roundId, ...match } of byMatch.values()) {
+      const list = matches.get(roundId) ?? [];
+      list.push(match);
+      matches.set(roundId, list);
+    }
+    const sitRows = this.db
+      .prepare('SELECT round_id, player_id FROM sit_outs WHERE round_id IN (SELECT value FROM json_each(?))')
+      .all(ids) as Row[];
+    for (const r of sitRows) {
+      const list = sitOuts.get(r.round_id as string) ?? [];
+      list.push(r.player_id as string);
+      sitOuts.set(r.round_id as string, list);
+    }
+    return { matches, sitOuts };
+  }
+
+  // Requests
+
+  /** Standing requests plus this session's. */
+  requests(sessionId: string | undefined): PairRequest[] {
+    const rows = this.db
+      .prepare('SELECT player_a, player_b, kind FROM requests WHERE session_id IS NULL OR session_id = ?')
+      .all(sessionId ?? '') as Row[];
+    return rows.map((r) => ({ players: [r.player_a as string, r.player_b as string], kind: r.kind as PairRequest['kind'] }));
+  }
+
+  // Settings
+
+  getSetting<T>(key: string, fallback: T): T {
+    const row = this.db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined;
+    return row ? (JSON.parse(row.value) as T) : fallback;
+  }
+
+  setSetting(key: string, value: unknown): void {
+    this.db
+      .prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value')
+      .run(key, JSON.stringify(value));
+  }
+
+  /** Writes a complete, consistent copy of the database to another file. */
+  backupTo(path: string): void {
+    this.db.prepare('VACUUM INTO ?').run(path);
+  }
+}
+
+function toPlayer(r: Row): StoredPlayer {
+  return {
+    id: r.id as string,
+    name: r.name as string,
+    level: r.level as number,
+    provisional: r.provisional === 1,
+    ...(r.gender ? { gender: r.gender as 'male' | 'female' } : {}),
+    preferences: {
+      playWithStronger: r.play_with_stronger === 1,
+      playWithWeaker: r.play_with_weaker === 1,
+      gameStyle: r.game_style as StoredPlayer['preferences']['gameStyle'],
+      singles: r.singles === 1,
+      doublesFormat: r.doubles_format as StoredPlayer['preferences']['doublesFormat'],
+    },
+    wtnDoubles: (r.wtn_doubles as number | null) ?? null,
+    notes: r.notes as string,
+    active: r.active === 1,
+    createdAt: r.created_at as string,
+  };
+}
+
+function toSession(r: Row): Session {
+  return {
+    id: r.id as string,
+    date: r.date as string,
+    startedAt: r.started_at as string,
+    endedAt: (r.ended_at as string | null) ?? null,
+  };
+}
+
+const bit = (value: boolean) => (value ? 1 : 0);
+
+/** Days from one YYYY-MM-DD date to another. */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+}
+
+export function addDays(date: string, days: number): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+}

@@ -1,0 +1,99 @@
+/**
+ * Schema changes, applied in order. Never edit a migration that has shipped:
+ * add a new one instead. PRAGMA user_version records how many have run.
+ */
+export const MIGRATIONS: string[] = [
+  `
+  CREATE TABLE players (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    level REAL NOT NULL,
+    provisional INTEGER NOT NULL DEFAULT 1,
+    gender TEXT CHECK (gender IN ('male', 'female')),
+    play_with_stronger INTEGER NOT NULL DEFAULT 1,
+    play_with_weaker INTEGER NOT NULL DEFAULT 1,
+    game_style TEXT NOT NULL DEFAULT 'either' CHECK (game_style IN ('competitive', 'social', 'either')),
+    singles INTEGER NOT NULL DEFAULT 0,
+    doubles_format TEXT NOT NULL DEFAULT 'any' CHECK (doubles_format IN ('any', 'mixed', 'same-gender')),
+    wtn_doubles REAL,
+    notes TEXT NOT NULL DEFAULT '',
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE courts (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    sort_order INTEGER NOT NULL,
+    available INTEGER NOT NULL DEFAULT 1
+  );
+
+  CREATE TABLE sessions (
+    id TEXT PRIMARY KEY,
+    date TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    ended_at TEXT
+  );
+
+  CREATE TABLE attendance (
+    session_id TEXT NOT NULL REFERENCES sessions(id),
+    player_id TEXT NOT NULL REFERENCES players(id),
+    checked_in_at TEXT NOT NULL,
+    checked_out_at TEXT,
+    feedback TEXT CHECK (feedback IN ('too-easy', 'just-right', 'too-hard')),
+    PRIMARY KEY (session_id, player_id)
+  );
+
+  CREATE TABLE rounds (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES sessions(id),
+    number INTEGER NOT NULL,
+    published_at TEXT NOT NULL,
+    ends_at TEXT NOT NULL,
+    ended_at TEXT,
+    engine_draft TEXT NOT NULL,
+    swaps INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (session_id, number)
+  );
+
+  CREATE TABLE matches (
+    id TEXT PRIMARY KEY,
+    round_id TEXT NOT NULL REFERENCES rounds(id),
+    court_id TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('doubles', 'singles')),
+    score TEXT
+  );
+
+  CREATE TABLE match_players (
+    match_id TEXT NOT NULL REFERENCES matches(id),
+    player_id TEXT NOT NULL REFERENCES players(id),
+    team INTEGER NOT NULL CHECK (team IN (0, 1)),
+    PRIMARY KEY (match_id, player_id)
+  );
+
+  CREATE TABLE sit_outs (
+    round_id TEXT NOT NULL REFERENCES rounds(id),
+    player_id TEXT NOT NULL REFERENCES players(id),
+    PRIMARY KEY (round_id, player_id)
+  );
+
+  CREATE TABLE requests (
+    id TEXT PRIMARY KEY,
+    player_a TEXT NOT NULL REFERENCES players(id),
+    player_b TEXT NOT NULL REFERENCES players(id),
+    kind TEXT NOT NULL CHECK (kind IN ('partners', 'apart')),
+    session_id TEXT REFERENCES sessions(id),
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+
+  CREATE INDEX rounds_by_session ON rounds(session_id, number);
+  CREATE INDEX sessions_by_date ON sessions(date);
+  CREATE INDEX matches_by_round ON matches(round_id);
+  `,
+];

@@ -1,0 +1,373 @@
+import { createHash, randomBytes } from 'node:crypto';
+import {
+  DEFAULT_CONFIG,
+  evaluateDraw,
+  makeDraw,
+  suggestFix,
+  swapInLayout,
+  type CourtId,
+  type DrawInput,
+  type DrawLayout,
+  type DrawResult,
+  type PlayerId,
+} from '../engine';
+import type { ClubState, Draft, Feedback, NewPlayer, PlayerChanges, PublishedRound, StoredPlayer } from '../shared/types';
+import { makeClub } from '../sim/club';
+import type { ClubRepo } from './db/repo';
+
+export interface Clock {
+  now(): Date;
+}
+
+export const systemClock: Clock = { now: () => new Date() };
+
+/** Local calendar date, YYYY-MM-DD. */
+export function localDate(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+interface DraftState {
+  /** The draft as it stands, with the organiser's changes. */
+  result: DrawResult;
+  /** The engine's last draw before any hand changes, kept to count swaps. */
+  engine: DrawResult;
+  locked: Set<CourtId>;
+  edited: Set<CourtId>;
+  swaps: number;
+}
+
+type Listener = () => void;
+
+/**
+ * Runs a club night: sessions, check-in and out, the organiser's draft,
+ * publishing rounds and the round timer. The screens read getState() and
+ * call these methods; listeners hear about every change and every bell.
+ */
+export class ClubService {
+  private draft: DraftState | null = null;
+  private seed = 1;
+  private bellTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly changeListeners = new Set<Listener>();
+  private readonly bellListeners = new Set<Listener>();
+
+  constructor(
+    private readonly repo: ClubRepo,
+    private readonly clock: Clock = systemClock,
+  ) {
+    repo.ensureCourts(6);
+    // A session left open from an earlier day is over.
+    const open = repo.openSession();
+    if (open && open.date !== this.today()) repo.endSession(open.id, this.iso());
+    this.scheduleBell();
+  }
+
+  onChange(listener: Listener): () => void {
+    this.changeListeners.add(listener);
+    return () => this.changeListeners.delete(listener);
+  }
+
+  onBell(listener: Listener): () => void {
+    this.bellListeners.add(listener);
+    return () => this.bellListeners.delete(listener);
+  }
+
+  dispose(): void {
+    clearTimeout(this.bellTimer);
+  }
+
+  getState(): ClubState {
+    const session = this.repo.openSession() ?? null;
+    const courts = this.repo.listCourts();
+    return {
+      session,
+      players: this.repo.listPlayers(true),
+      present: session ? this.repo.presentPlayerIds(session.id) : [],
+      courts,
+      current: session ? (this.repo.latestRound(session.id) ?? null) : null,
+      draft: this.draft ? toDraft(this.draft) : null,
+      roundMinutes: this.roundMinutes(),
+      organiserPinSet: this.repo.getSetting<string | null>('organiserPin', null) !== null,
+    };
+  }
+
+  // Players
+
+  checkIn(playerId: PlayerId): void {
+    const player = this.repo.getPlayer(playerId);
+    if (!player || !player.active) throw new Error('That player is not on the club list');
+    const session = this.ensureSession();
+    this.repo.checkIn(session.id, playerId, this.iso());
+    this.refreshDraft();
+    this.changed();
+  }
+
+  checkOut(playerId: PlayerId, feedback?: Feedback): void {
+    const session = this.repo.openSession();
+    if (!session) return;
+    this.repo.checkOut(session.id, playerId, this.iso(), feedback);
+    this.refreshDraft();
+    this.changed();
+  }
+
+  addPlayer(input: NewPlayer, checkIn: boolean): StoredPlayer {
+    const player = this.repo.addPlayer(input, this.iso());
+    if (checkIn) this.checkIn(player.id);
+    else this.changed();
+    return player;
+  }
+
+  updatePlayer(id: PlayerId, changes: PlayerChanges): StoredPlayer {
+    const player = this.repo.updatePlayer(id, changes, this.iso());
+    if (!player.active) {
+      const session = this.repo.openSession();
+      if (session) this.repo.checkOut(session.id, id, this.iso());
+    }
+    this.refreshDraft();
+    this.changed();
+    return player;
+  }
+
+  /** Adds made-up players for trying the app out. Only when the club list is empty. */
+  addDemoPlayers(count = 40): number {
+    if (this.repo.listPlayers(true).length > 0) throw new Error('Demo players can only be added to an empty club');
+    for (const m of makeClub(count, Date.now() % 1000)) {
+      const added = this.repo.addPlayer({ name: m.name, selfRating: 'B' }, this.iso());
+      this.repo.updatePlayer(
+        added.id,
+        { level: m.level, provisional: false, gender: m.gender, preferences: m.preferences },
+        this.iso(),
+      );
+    }
+    this.changed();
+    return count;
+  }
+
+  setCourtAvailable(courtId: CourtId, available: boolean): void {
+    this.repo.setCourtAvailable(courtId, available);
+    this.refreshDraft();
+    this.changed();
+  }
+
+  // The draft
+
+  /** Makes a fresh draft, keeping courts the organiser locked or changed by hand. */
+  makeDraft(keepEdits = true): void {
+    this.ensureSession();
+    const input = this.drawInput();
+    const keep = keepEdits && this.draft ? new Set([...this.draft.locked, ...this.draft.edited]) : new Set<CourtId>();
+    const lockedCourts = (this.draft?.result.courts ?? [])
+      .filter((c) => keep.has(c.courtId))
+      .map((c) => ({ courtId: c.courtId, teams: c.teams }));
+    this.seed += 1;
+    const result = makeDraw({ ...input, locks: { courts: lockedCourts }, seed: this.seed });
+
+    // A kept court the engine couldn't keep (someone left, court closed) is no longer kept.
+    const keptNow = new Set(result.courts.filter((c) => c.locked).map((c) => c.courtId));
+    const locked = new Set([...(this.draft?.locked ?? [])].filter((id) => keepEdits && keptNow.has(id)));
+    const edited = new Set([...(this.draft?.edited ?? [])].filter((id) => keepEdits && keptNow.has(id)));
+    this.draft = {
+      result: this.markLocks(result, locked),
+      engine: result,
+      locked,
+      edited,
+      swaps: keepEdits ? (this.draft?.swaps ?? 0) : 0,
+    };
+    this.changed();
+  }
+
+  /** Swaps two players in the draft: on courts, or between a court and sitting out. */
+  swapPlayers(a: PlayerId, b: PlayerId): void {
+    const draft = this.requireDraft();
+    const input = this.drawInput();
+    const layout = swapInLayout(toLayout(draft.result), a, b);
+    for (const court of layout.courts) {
+      if (court.teams.flat().some((id) => id === a || id === b)) draft.edited.add(court.courtId);
+    }
+    draft.result = this.markLocks(evaluateDraw(input, layout), draft.locked);
+    draft.swaps += 1;
+    this.changed();
+  }
+
+  toggleCourtLock(courtId: CourtId): void {
+    const draft = this.requireDraft();
+    if (draft.locked.has(courtId)) draft.locked.delete(courtId);
+    else draft.locked.add(courtId);
+    draft.result = this.markLocks(draft.result, draft.locked);
+    this.changed();
+  }
+
+  /** Applies the best single swap for a court. Returns the players swapped, or null if nothing helps. */
+  fixCourt(courtId: CourtId): [PlayerId, PlayerId] | null {
+    const draft = this.requireDraft();
+    const fix = suggestFix(this.drawInput(), toLayout(draft.result), courtId);
+    if (!fix) return null;
+    this.swapPlayers(fix.swap[0], fix.swap[1]);
+    return fix.swap;
+  }
+
+  // Rounds
+
+  /** Puts the draft on the board and starts the timer; the next draft starts straight away. */
+  publish(): void {
+    const draft = this.requireDraft();
+    const session = this.ensureSession();
+    if (draft.result.courts.length === 0) throw new Error('There is nobody to draw yet');
+    const now = this.clock.now();
+    const endsAt = new Date(now.getTime() + this.roundMinutes() * 60_000).toISOString();
+    this.repo.publishRound(
+      session.id,
+      {
+        courts: draft.result.courts,
+        sittingOut: draft.result.sittingOut,
+        engineDraft: toLayout(draft.engine),
+        swaps: draft.swaps,
+        endsAt,
+      },
+      now.toISOString(),
+    );
+    this.draft = null;
+    this.scheduleBell();
+    this.makeDraft(false);
+  }
+
+  /** Ends the round on court now, as if the bell had rung. */
+  endRound(): void {
+    const round = this.currentRound();
+    if (!round || round.endedAt) return;
+    this.repo.endRound(round.id, this.iso());
+    clearTimeout(this.bellTimer);
+    this.changed();
+  }
+
+  /** Ends the night: everyone is checked out and the draft is cleared. */
+  endSession(): void {
+    const session = this.repo.openSession();
+    if (!session) return;
+    this.repo.endSession(session.id, this.iso());
+    this.draft = null;
+    clearTimeout(this.bellTimer);
+    this.changed();
+  }
+
+  setRoundMinutes(minutes: number): void {
+    if (!Number.isFinite(minutes) || minutes < 1 || minutes > 120) throw new Error('Rounds must be 1 to 120 minutes');
+    this.repo.setSetting('roundMinutes', Math.round(minutes));
+    this.changed();
+  }
+
+  // Organiser PIN
+
+  setOrganiserPin(pin: string, currentPin?: string): void {
+    if (this.hasPin() && !this.verifyPin(currentPin ?? '')) throw new Error('The current PIN is wrong');
+    if (!/^\d{4,8}$/.test(pin)) throw new Error('A PIN is 4 to 8 digits');
+    const salt = randomBytes(16).toString('hex');
+    this.repo.setSetting('organiserPin', { salt, hash: hashPin(pin, salt) });
+    this.changed();
+  }
+
+  /** True if the PIN matches, or if no PIN has been set yet. */
+  verifyPin(pin: string): boolean {
+    const stored = this.repo.getSetting<{ salt: string; hash: string } | null>('organiserPin', null);
+    return stored === null || hashPin(pin, stored.salt) === stored.hash;
+  }
+
+  private hasPin(): boolean {
+    return this.repo.getSetting('organiserPin', null) !== null;
+  }
+
+  // Internals
+
+  private drawInput(): DrawInput {
+    const session = this.repo.openSession();
+    const present = new Set(session ? this.repo.presentPlayerIds(session.id) : []);
+    return {
+      players: this.repo.listPlayers().filter((p) => present.has(p.id)),
+      courts: this.repo.listCourts().filter((c) => c.available).map((c) => ({ id: c.id, name: c.name })),
+      history: this.repo.history(session?.id, this.today(), DEFAULT_CONFIG.lookbackDays),
+      requests: this.repo.requests(session?.id),
+    };
+  }
+
+  /** Keeps the draft up to date when people come and go, without losing the organiser's changes. */
+  private refreshDraft(): void {
+    if (this.draft) this.makeDraft(true);
+  }
+
+  private ensureSession() {
+    const open = this.repo.openSession();
+    if (open && open.date === this.today()) return open;
+    if (open) {
+      this.repo.endSession(open.id, this.iso());
+      this.draft = null;
+    }
+    return this.repo.startSession(this.today(), this.iso());
+  }
+
+  private currentRound(): PublishedRound | undefined {
+    const session = this.repo.openSession();
+    return session ? this.repo.latestRound(session.id) : undefined;
+  }
+
+  private scheduleBell(): void {
+    clearTimeout(this.bellTimer);
+    const round = this.currentRound();
+    if (!round || round.endedAt) return;
+    const wait = Date.parse(round.endsAt) - this.clock.now().getTime();
+    const ring = () => {
+      this.repo.endRound(round.id, round.endsAt);
+      for (const listener of this.bellListeners) listener();
+      this.changed();
+    };
+    if (wait <= 0) ring();
+    else this.bellTimer = setTimeout(ring, wait);
+  }
+
+  private requireDraft(): DraftState {
+    if (!this.draft) throw new Error('There is no draft yet: press Make draw first');
+    return this.draft;
+  }
+
+  private markLocks(result: DrawResult, locked: Set<CourtId>): DrawResult {
+    return { ...result, courts: result.courts.map((c) => ({ ...c, locked: locked.has(c.courtId) })) };
+  }
+
+  private roundMinutes(): number {
+    return this.repo.getSetting('roundMinutes', 20);
+  }
+
+  private today(): string {
+    return localDate(this.clock.now());
+  }
+
+  private iso(): string {
+    return this.clock.now().toISOString();
+  }
+
+  private changed(): void {
+    for (const listener of this.changeListeners) listener();
+  }
+}
+
+function toLayout(result: DrawResult): DrawLayout {
+  return {
+    courts: result.courts.map((c) => ({ courtId: c.courtId, teams: c.teams, locked: c.locked })),
+    sittingOut: result.sittingOut,
+  };
+}
+
+function toDraft(d: DraftState): Draft {
+  return {
+    courts: d.result.courts,
+    sittingOut: d.result.sittingOut,
+    unusedCourts: d.result.unusedCourts,
+    warnings: d.result.warnings,
+    lockedCourts: [...d.locked],
+    editedCourts: [...d.edited],
+    swaps: d.swaps,
+  };
+}
+
+function hashPin(pin: string, salt: string): string {
+  return createHash('sha256').update(`${salt}:${pin}`).digest('hex');
+}
