@@ -1,6 +1,6 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
-import type { DoublesFormat, Gender } from '../../../engine/types';
-import type { NewPlayer, SelfRating } from '../../../shared/types';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import type { DoublesFormat, GameStyle, Gender } from '../../../engine/types';
+import type { NewPlayer, ProfileGuess, SelfRating } from '../../../shared/types';
 import { GRADES } from '../format';
 
 const RATINGS: { rating: SelfRating; label: string }[] = [
@@ -20,6 +20,8 @@ export function PlayerForm({
   onSubmit,
   onCancel,
   extra,
+  afterName,
+  prefill,
 }: {
   mode: 'kiosk' | 'organiser';
   initialName?: string;
@@ -28,6 +30,10 @@ export function PlayerForm({
   onCancel: () => void;
   /** Shown just above the buttons. */
   extra?: ReactNode;
+  /** Shown just below the name. */
+  afterName?: ReactNode;
+  /** Answers the AI assistant read from the player's own words, for them to check. */
+  prefill?: ProfileGuess;
 }) {
   const [name, setName] = useState(initialName.trim().replace(/\b\w/g, (c) => c.toUpperCase()));
   const [rating, setRating] = useState<SelfRating | null>(null);
@@ -37,7 +43,42 @@ export function PlayerForm({
   const [stronger, setStronger] = useState(true);
   const [weaker, setWeaker] = useState(true);
   const [singles, setSingles] = useState(false);
+  const [style, setStyle] = useState<GameStyle | undefined>();
+  const [notes, setNotes] = useState('');
   const [tried, setTried] = useState(false);
+  /** Which answers came from the assistant, to mark them for checking. */
+  const [filled, setFilled] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!prefill) return;
+    const got = new Set<string>();
+    if (prefill.selfRating) {
+      setRating(prefill.selfRating);
+      got.add('rating');
+    }
+    if (prefill.mixed !== undefined) {
+      setMixed(prefill.mixed);
+      got.add('mixed');
+    }
+    if (prefill.playWithStronger !== undefined) setStronger(prefill.playWithStronger);
+    if (prefill.playWithWeaker !== undefined) setWeaker(prefill.playWithWeaker);
+    if (prefill.singles !== undefined) setSingles(prefill.singles);
+    if (prefill.playWithStronger !== undefined || prefill.playWithWeaker !== undefined || prefill.singles !== undefined) got.add('happy');
+    if (prefill.gameStyle) {
+      setStyle(prefill.gameStyle === 'either' ? undefined : prefill.gameStyle);
+      got.add('style');
+    }
+    if (prefill.note) {
+      setNotes(prefill.note);
+      got.add('notes');
+    }
+    setFilled(got);
+  }, [prefill]);
+  // Bring the first answer filled in into view, for the player to check.
+  useEffect(() => {
+    if (filled.size > 0) document.querySelector('.field.filled')?.scrollIntoView({ block: 'start' });
+  }, [filled]);
+  const mark = (field: string) => (filled.has(field) ? 'field filled' : 'field');
 
   const rated = mode === 'kiosk' ? rating !== null : level !== null;
   const ready = name.trim() !== '' && rated;
@@ -52,7 +93,8 @@ export function PlayerForm({
       selfRating,
       ...(mode === 'organiser' ? { level: level! } : {}),
       ...(gender ? { gender } : {}),
-      preferences: { playWithStronger: stronger, playWithWeaker: weaker, singles, doublesFormat },
+      preferences: { playWithStronger: stronger, playWithWeaker: weaker, singles, doublesFormat, gameStyle: style ?? 'either' },
+      ...(notes.trim() ? { notes: notes.trim() } : {}),
     });
   };
 
@@ -64,9 +106,10 @@ export function PlayerForm({
         <input className="input large" value={name} autoFocus onChange={(e) => setName(e.target.value)} placeholder="First and last name" />
         {tried && !name.trim() && <span className="field-error">Add {you ? 'your' : 'their'} name</span>}
       </label>
+      {afterName}
 
       {you ? (
-        <div className="field">
+        <div className={mark('rating')}>
           <span>How would you rate yourself?</span>
           <div className="choices">
             {RATINGS.map((r) => (
@@ -104,7 +147,7 @@ export function PlayerForm({
             ))}
           </div>
         </div>
-        <div className="field">
+        <div className={mark('mixed')}>
           <span>{you ? 'Would you like to play mixed doubles?' : 'Wants mixed doubles?'}</span>
           <small className="help">Skip if {you ? "you don't" : "they don't"} mind either way.</small>
           <div className="toggle-row">
@@ -119,7 +162,24 @@ export function PlayerForm({
       </div>
       {mixed === true && !gender && <div className="field-note">Choose woman or man so the draw can make mixed matches.</div>}
 
-      <div className="field">
+      <div className={mark('style')}>
+        <span>{you ? 'The games you enjoy' : 'Likes'}</span>
+        <small className="help">Skip if {you ? "you don't" : "they don't"} mind.</small>
+        <div className="toggle-row">
+          {(
+            [
+              ['competitive', 'Competitive, hard-fought'],
+              ['social', 'Social, relaxed'],
+            ] as const
+          ).map(([value, label]) => (
+            <button key={value} type="button" className={`toggle ${style === value ? 'on' : ''}`} onClick={() => setStyle(style === value ? undefined : value)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className={mark('happy')}>
         <span>{you ? "I'm happy to play" : 'Happy to play'}</span>
         <div className="toggle-row">
           <button type="button" className={`toggle ${stronger ? 'on' : ''}`} onClick={() => setStronger(!stronger)}>
@@ -133,6 +193,17 @@ export function PlayerForm({
           </button>
         </div>
       </div>
+
+      <label className={mark('notes')}>
+        <span>{you ? 'Anything the organisers should know?' : 'Notes'}</span>
+        <input
+          className="input"
+          value={notes}
+          maxLength={200}
+          onChange={(e) => setNotes(e.target.value)}
+          placeholder={you ? 'Optional, e.g. "coming back from a knee injury"' : 'Optional'}
+        />
+      </label>
 
       {extra}
       <div className="dialog-actions">

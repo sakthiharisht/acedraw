@@ -1,12 +1,13 @@
 import type { CourtId, PlayerId } from '../engine/types';
-import type { ClubState, Feedback, NewPlayer, PlayerChanges, StoredPlayer, Theme } from './types';
+import type { AiStatus, ClubState, Feedback, NewPlayer, NewRule, NoteReading, PlayerChanges, ProfileGuess, StoredPlayer, Theme } from './types';
 
 /** What the screens can ask the main process to do. Every call returns a promise. */
 // chooseClubLogo opens a dialog, so the main process implements it asynchronously.
 export interface ClubActions {
   getState(): ClubState;
   checkIn(playerId: PlayerId): void;
-  checkOut(playerId: PlayerId, feedback?: Feedback): void;
+  /** feedback is how their games felt; comment is anything they want to tell the organisers. */
+  checkOut(playerId: PlayerId, feedback?: Feedback, comment?: string): void;
   /** For a check-in tapped by mistake. */
   undoCheckIn(playerId: PlayerId): void;
   addPlayer(input: NewPlayer, checkIn: boolean): StoredPlayer;
@@ -27,6 +28,18 @@ export interface ClubActions {
   reviewRatings(): number;
   approveSuggestion(id: string): StoredPlayer;
   dismissSuggestion(id: string): void;
+  /** Partners, keep apart, or keep on a court; for today or from now on. */
+  addRules(rules: NewRule[]): void;
+  removeRule(id: string): void;
+  setAiSettings(changes: { enabled?: boolean; model?: string }): void;
+  /** Checks the assistant now rather than waiting for the next check. */
+  checkAi(): AiStatus | Promise<AiStatus>;
+  /** Downloads the assistant's model; progress shows in state.ai.pulling. */
+  downloadAiModel(): void | Promise<void>;
+  /** What a new player said about their tennis, as answers for the sign-up form. */
+  aiFillProfile(words: string): ProfileGuess | Promise<ProfileGuess>;
+  /** An organiser's note, as rules for them to confirm. */
+  aiReadNote(note: string): NoteReading | Promise<NoteReading>;
   setClubName(name: string): void;
   /** Opens a file picker on the PC; true if a logo was chosen. */
   chooseClubLogo(): boolean | Promise<boolean>;
@@ -63,6 +76,13 @@ export const ACTION_NAMES: ActionName[] = [
   'reviewRatings',
   'approveSuggestion',
   'dismissSuggestion',
+  'addRules',
+  'removeRule',
+  'setAiSettings',
+  'checkAi',
+  'downloadAiModel',
+  'aiFillProfile',
+  'aiReadNote',
   'setClubName',
   'chooseClubLogo',
   'clearClubLogo',

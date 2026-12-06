@@ -4,18 +4,22 @@ Club night check-in and doubles draw app for Avonhead Tennis Club, Christchurch.
 
 Players check in when they arrive. AceDraw draws doubles (and singles when a court is spare) for up to 6 courts, the organiser reviews it, and the draw goes up on the board with a 20-minute round timer. Every match is remembered, so draws avoid repeat partners and opponents across weeks, keep games close, and respect each player's preferences.
 
-It runs fully offline on a Windows desktop, including the local AI assistant planned for Phase 2.
+It runs fully offline on a Windows desktop, including its AI assistant, which runs on the same PC.
 
 ## Status
 
-Phase 1, in testing on the `alpha` branch: draw engine, club database, check-in, organiser desk, players list, settings, the board and the Windows installer are working. Still to come: importing members from the old app.
+In testing on the `alpha` branch.
+
+- Phase 1: draw engine, club database, check-in, organiser desk, players list, settings, the board and the Windows installer. Still to come: importing members from the old app.
+- Phase 2, under way: the after-session rating review, requests for the draw, and the AI assistant for sign-up and organiser notes. Still to come: reading players' check-out comments for the review, and profile summaries.
 
 ## Screens
 
-- **Check in**: everyone on the club list, A to Z. Players tap their name to check in; the letters jump down the list and typing narrows it. The screen stays where it is after a check-in (and goes back to the top after a minute without use), and the welcome message has an Undo for a wrong tap. New players add themselves with an A, B or C rating. Leaving asks how their games were.
-- **Organiser** (PIN): the next round's draw. Drag a player onto another (or tap two) to swap them, and drag a court's top bar to move the whole match to another court; warnings update as you go. Lock a court to keep it when you redraw, or press Fix to make the single best swap for a court. Publish puts the draw on the board, where it says "Head to your court"; once everyone is on court, press **Start the timer** and the countdown begins.
+- **Check in**: everyone on the club list, A to Z. Players tap their name to check in; the letters jump down the list and typing narrows it. The screen stays where it is after a check-in (and goes back to the top after a minute without use), and the welcome message has an Undo for a wrong tap. New players add themselves with an A, B or C rating, or describe their tennis in their own words and let the AI assistant fill in the form for them to check. Leaving asks how their games were, with room for a comment.
+- **Organiser** (PIN): the next round's draw. Drag a player onto another (or tap two) to swap them, and drag a court's top bar to move the whole match to another court; warnings update as you go. Lock a court to keep it when you redraw, or press Fix to make the single best swap for a court. Publish puts the draw on the board, where it says "Head to your court"; once everyone is on court, press **Start the timer** and the countdown begins. **Requests** above the courts keep two players together as partners, keep two apart, or keep someone on one court today; type a note and the AI assistant turns it into requests for you to confirm.
+- **Review** (PIN): after each session, suggested grade changes with their reasons, from six weeks of check-out feedback and the organiser's changes to the draws. Nothing changes until an organiser approves.
 - **Players** (PIN): confirm grades (A1 to C3), preferences, WTN and notes.
-- **Settings** (PIN): club name, club logo, colours, round length and the organiser PIN.
+- **Settings** (PIN): club name, club logo, colours, the AI assistant, round length and the organiser PIN.
 - **Board**: what the players see. Shows the courts, the countdown and who's sitting out, and rings the bell when time is up.
 
 ## The players' board
@@ -31,6 +35,18 @@ AceDraw opens two windows: the desk (check-in and organiser) and the board.
 Settings → Club logo takes a PNG, JPEG, WebP or SVG up to 2 MB. It's stored in the club database, so it goes into the backups too. The top bar and the board are dark, so use a white or light version of the logo. Settings → Colours switches between court green and the club's navy and gold.
 
 The club's logo belongs to the club and isn't in this repository; choose it on the club PC.
+
+## The AI assistant
+
+A small language model (Qwen3.5 4B) that [Ollama](https://ollama.com) runs on the club PC. AceDraw only talks to it on the PC itself (127.0.0.1): nothing goes over the internet. It suggests and a person confirms, and the draw never waits for it. Without it, everything works the same and you fill things in by hand.
+
+To set it up on the club PC (needs the internet once):
+
+1. Install Ollama for Windows from ollama.com.
+2. Open AceDraw → Settings → AI assistant. AceDraw starts Ollama if it isn't running. Press **Download the model** (about 3 GB).
+3. When it says **Ready**, press **Try it**.
+
+It wants about 16 GB of memory and is switched off by default on smaller PCs. It doesn't need a graphics card: on a recent laptop it answers in about 6 seconds on the processor alone, under a second with a graphics card. The larger `qwen3.5:9b` was no more accurate on AceDraw's jobs and took twice as long; pick another downloaded model in Settings if you want to try one.
 
 ## Installing on Windows
 

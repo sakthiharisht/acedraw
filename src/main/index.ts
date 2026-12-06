@@ -2,6 +2,8 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, screen, shell } from 'electron';
 import { ACTION_NAMES, CHANNELS, type ActionName, type ClubActions } from '../shared/api';
+import { Assistant } from './ai/assistant';
+import { noteTask, profileTask } from './ai/tasks';
 import { backup } from './backup';
 import { runCapture } from './capture';
 import { ClubService } from './club';
@@ -114,11 +116,15 @@ async function start(): Promise<void> {
   const repo = new ClubRepo(openDatabase(join(dataDir, 'acedraw.db')));
   backup(repo, join(dataDir, 'backups'), new Date());
   const club = new ClubService(repo);
+  const assistant = new Assistant(() => club.aiSettings());
+  assistant.onStatus((status) => club.setAiStatus(status));
+  assistant.start();
+  app.on('will-quit', () => assistant.stop());
 
   const actions: ClubActions = {
     getState: () => club.getState(),
     checkIn: (id) => club.checkIn(id),
-    checkOut: (id, feedback) => club.checkOut(id, feedback),
+    checkOut: (id, feedback, comment) => club.checkOut(id, feedback, comment),
     undoCheckIn: (id) => club.undoCheckIn(id),
     addPlayer: (input, checkIn) => club.addPlayer(input, checkIn),
     updatePlayer: (id, changes) => club.updatePlayer(id, changes),
@@ -139,6 +145,28 @@ async function start(): Promise<void> {
     reviewRatings: () => club.reviewRatings(),
     approveSuggestion: (id) => club.approveSuggestion(id),
     dismissSuggestion: (id) => club.dismissSuggestion(id),
+    addRules: (rules) => club.addRules(rules),
+    removeRule: (id) => club.removeRule(id),
+    setAiSettings: (changes) => {
+      club.setAiSettings(changes);
+      void assistant.check();
+    },
+    checkAi: () => assistant.check(),
+    downloadAiModel: () => assistant.pull(),
+    aiFillProfile: (words) => assistant.ask(profileTask(words)),
+    aiReadNote: (note) => {
+      const state = club.getState();
+      const here = new Set(state.present);
+      const everyone = state.players.filter((p) => p.active);
+      return assistant.ask(
+        noteTask(
+          note,
+          everyone.filter((p) => here.has(p.id)),
+          everyone,
+          state.courts.map((c) => ({ id: c.id, name: c.name })),
+        ),
+      );
+    },
     setClubName: (name) => club.setClubName(name),
     chooseClubLogo: async () => {
       const owner = BrowserWindow.getFocusedWindow() ?? main;

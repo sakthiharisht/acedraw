@@ -56,7 +56,8 @@ export async function runCapture(club: ClubService, main: BrowserWindow, board: 
   const type = (selector: string, text: string) =>
     run(`(() => {
       const el = document.querySelector(${JSON.stringify(selector)});
-      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      const set = Object.getOwnPropertyDescriptor(proto, 'value').set;
       set.call(el, ${JSON.stringify(text)});
       el.dispatchEvent(new Event('input', { bubbles: true }));
     })()`);
@@ -173,6 +174,45 @@ export async function runCapture(club: ClubService, main: BrowserWindow, board: 
   club.endSession();
   await go('review');
   await shot(main, '19a-review');
+
+  // The AI assistant, if Ollama and its model are on this PC.
+  const waitFor = async (selector: string, seconds: number) => {
+    for (let i = 0; i < seconds * 4; i++) {
+      if (await run(`!!document.querySelector(${JSON.stringify(selector)})`)) return true;
+      await wait(250);
+    }
+    return false;
+  };
+  for (let i = 0; i < 40 && club.getState().ai.state !== 'ready'; i++) await wait(500);
+  await go('settings');
+  await wait(300);
+  await run(`document.querySelector('.ai-card')?.scrollIntoView({ block: 'start' })`);
+  await shot(main, '21-settings-ai');
+  if (club.getState().ai.state === 'ready') {
+    const players = club.getState().players;
+    for (const p of players.slice(0, 16)) club.checkIn(p.id);
+    club.makeDraft(false);
+    const first = (i: number) => players[i]!.name.split(' ')[0]!;
+    await go('desk');
+    await click('.rules-row .btn.small');
+    await type('.read-note input', `${first(2)}'s knee is sore, keep them on Court 1 today. ${first(5)} and ${first(9)} want to partner up. ${first(11)} has to leave at 11.`);
+    await click('.read-note button[type=submit]');
+    if (await waitFor('.note-reading', 90)) {
+      await shot(main, '22a-desk-note');
+      await click('.note-reading .btn.primary');
+      await waitFor('.rule-chip', 10);
+      await click('.rules-row .btn.small');
+      await shot(main, '22b-desk-requests');
+    }
+    await go('checkin');
+    await click('.checkin-head .btn.primary');
+    await wait(400);
+    await type('.dialog .input.large', 'Margaret Ellis');
+    await type('.tell-us textarea', 'Played interclub years ago, back after a knee op, just want fun games. Happy to play anyone, not singles though.');
+    await click('.tell-us .btn');
+    if (await waitFor('.field.filled', 90)) await shot(main, '23-signup-ai', 1200);
+    await click('.dialog .btn.ghost');
+  }
 
   club.setOrganiserPin('2468');
   await go('players');

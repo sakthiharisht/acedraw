@@ -1,13 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import type { CourtAssignment, GameFeedback, NightRecord, PairRequest, PastRound, PlayerId, RatingSuggestion, Teams } from '../../engine';
+import type { CourtAssignment, CourtId, GameFeedback, NightRecord, PairRequest, PastRound, PlayerId, RatingSuggestion, Teams } from '../../engine';
 import {
   SELF_RATING_LEVEL,
+  type DrawRule,
   type Feedback,
   type NewPlayer,
+  type NewRule,
   type PlayerChanges,
   type PublishedCourt,
   type PublishedRound,
+  type RuleKind,
   type Session,
   type StoredCourt,
   type StoredPlayer,
@@ -44,8 +47,8 @@ export class ClubRepo {
     this.db
       .prepare(
         `INSERT INTO players (id, name, level, provisional, gender, play_with_stronger, play_with_weaker,
-           game_style, singles, doubles_format, wtn_doubles, created_at, updated_at)
-         VALUES (:id, :name, :level, :provisional, :gender, :stronger, :weaker, :style, :singles, :format, :wtn, :now, :now)`,
+           game_style, singles, doubles_format, wtn_doubles, notes, created_at, updated_at)
+         VALUES (:id, :name, :level, :provisional, :gender, :stronger, :weaker, :style, :singles, :format, :wtn, :notes, :now, :now)`,
       )
       .run({
         id,
@@ -59,6 +62,7 @@ export class ClubRepo {
         singles: bit(prefs.singles ?? false),
         format: prefs.doublesFormat ?? 'any',
         wtn: input.wtnDoubles ?? null,
+        notes: input.notes?.trim() ?? '',
         now,
       });
     return this.getPlayer(id)!;
@@ -163,13 +167,13 @@ export class ClubRepo {
       .run(sessionId, playerId, now);
   }
 
-  checkOut(sessionId: string, playerId: PlayerId, now: string, feedback?: Feedback): void {
+  checkOut(sessionId: string, playerId: PlayerId, now: string, feedback?: Feedback, comment?: string): void {
     this.db
       .prepare(
-        `UPDATE attendance SET checked_out_at = ?, feedback = COALESCE(?, feedback)
+        `UPDATE attendance SET checked_out_at = ?, feedback = COALESCE(?, feedback), comment = COALESCE(?, comment)
          WHERE session_id = ? AND player_id = ?`,
       )
-      .run(now, feedback ?? null, sessionId, playerId);
+      .run(now, feedback ?? null, comment?.trim() || null, sessionId, playerId);
   }
 
   /**
@@ -368,6 +372,70 @@ export class ClubRepo {
       .prepare('SELECT player_a, player_b, kind FROM requests WHERE session_id IS NULL OR session_id = ?')
       .all(sessionId ?? '') as Row[];
     return rows.map((r) => ({ players: [r.player_a as string, r.player_b as string], kind: r.kind as PairRequest['kind'] }));
+  }
+
+  /** Players kept on a court this session. */
+  pins(sessionId: string | undefined): { playerId: PlayerId; courtId: CourtId }[] {
+    const rows = this.db.prepare('SELECT player_id, court_id FROM court_pins WHERE session_id = ?').all(sessionId ?? '') as Row[];
+    return rows.map((r) => ({ playerId: r.player_id as string, courtId: r.court_id as string }));
+  }
+
+  /** Every rule in force: standing pair rules, and this session's pair and court rules. */
+  rules(sessionId: string | undefined): DrawRule[] {
+    const pairs = this.db
+      .prepare(
+        `SELECT id, player_a, player_b, kind, session_id, note FROM requests
+         WHERE session_id IS NULL OR session_id = ? ORDER BY created_at`,
+      )
+      .all(sessionId ?? '') as Row[];
+    const pins = this.db
+      .prepare('SELECT id, player_id, court_id, note FROM court_pins WHERE session_id = ? ORDER BY created_at')
+      .all(sessionId ?? '') as Row[];
+    return [
+      ...pairs.map((r) => ({
+        id: r.id as string,
+        kind: r.kind as RuleKind,
+        players: [r.player_a as string, r.player_b as string],
+        courtId: null,
+        today: r.session_id !== null,
+        note: (r.note as string | null) ?? null,
+      })),
+      ...pins.map((r) => ({
+        id: r.id as string,
+        kind: 'court' as const,
+        players: [r.player_id as string],
+        courtId: r.court_id as string,
+        today: true,
+        note: (r.note as string | null) ?? null,
+      })),
+    ];
+  }
+
+  /** Adds a rule; court rules need a session. */
+  addRule(rule: NewRule, sessionId: string | null, now: string): string {
+    const id = randomUUID();
+    if (rule.kind === 'court') {
+      if (!sessionId || !rule.courtId) throw new Error('A court rule needs a session and a court');
+      this.db
+        .prepare('INSERT INTO court_pins (id, player_id, court_id, session_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(id, rule.players[0]!, rule.courtId, sessionId, rule.note ?? null, now);
+    } else {
+      this.db
+        .prepare('INSERT INTO requests (id, player_a, player_b, kind, session_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(id, rule.players[0]!, rule.players[1]!, rule.kind, rule.today ? sessionId : null, rule.note ?? null, now);
+    }
+    return id;
+  }
+
+  /** Runs several changes as one: all of them or none. */
+  transaction<T>(fn: () => T): T {
+    return transaction(this.db, fn);
+  }
+
+  removeRule(id: string): boolean {
+    const a = this.db.prepare('DELETE FROM requests WHERE id = ?').run(id).changes;
+    const b = this.db.prepare('DELETE FROM court_pins WHERE id = ?').run(id).changes;
+    return Number(a) + Number(b) > 0;
   }
 
   // Settings

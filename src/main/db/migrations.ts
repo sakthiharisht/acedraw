@@ -128,4 +128,21 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX suggestions_by_player ON suggestions(player_id, status);
   CREATE INDEX grade_changes_by_player ON grade_changes(player_id, changed_at);
   `,
+  // Draw rules: keeping a player on one court for a session, and the note a
+  // rule came from. Players' own words when they check out.
+  `
+  ALTER TABLE requests ADD COLUMN note TEXT;
+
+  CREATE TABLE court_pins (
+    id TEXT PRIMARY KEY,
+    player_id TEXT NOT NULL REFERENCES players(id),
+    court_id TEXT NOT NULL REFERENCES courts(id),
+    session_id TEXT NOT NULL REFERENCES sessions(id),
+    note TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX court_pins_by_session ON court_pins(session_id);
+
+  ALTER TABLE attendance ADD COLUMN comment TEXT;
+  `,
 ];

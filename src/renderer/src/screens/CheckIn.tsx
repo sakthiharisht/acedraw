@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PlayerId } from '../../../engine/types';
-import type { ClubState, Feedback, StoredPlayer } from '../../../shared/types';
+import type { ClubState, Feedback, ProfileGuess, StoredPlayer } from '../../../shared/types';
 import { api, useNow } from '../api';
 import { Modal } from '../components/Modal';
 import { Grade } from '../components/Player';
@@ -232,7 +232,9 @@ export function CheckIn({ state }: { state: ClubState }) {
       </aside>
 
       {leaving && <LeaveDialog player={leaving} onClose={() => setLeaving(null)} />}
-      {adding && <AddYourself initialName={query.trim()} onClose={() => setAdding(false)} onAdded={() => setQuery('')} />}
+      {adding && (
+        <AddYourself initialName={query.trim()} aiReady={state.ai.state === 'ready'} onClose={() => setAdding(false)} onAdded={() => setQuery('')} />
+      )}
     </div>
   );
 }
@@ -257,9 +259,10 @@ function RoundCard({ state }: { state: ClubState }) {
 }
 
 function LeaveDialog({ player, onClose }: { player: StoredPlayer; onClose: () => void }) {
+  const [comment, setComment] = useState('');
   const leave = async (feedback?: Feedback) => {
     await attempt(async () => {
-      await api.checkOut(player.id, feedback);
+      await api.checkOut(player.id, feedback, comment.trim() || undefined);
       notify(`Thanks for coming, ${firstName(player)}!`, 'good');
       onClose();
     });
@@ -279,6 +282,16 @@ function LeaveDialog({ player, onClose }: { player: StoredPlayer; onClose: () =>
           Too hard
         </button>
       </div>
+      <label className="field comment">
+        <span>Anything to tell the organisers?</span>
+        <input
+          className="input"
+          value={comment}
+          maxLength={500}
+          onChange={(e) => setComment(e.target.value)}
+          placeholder={'Optional, e.g. "More mixed doubles, please"'}
+        />
+      </label>
       <div className="dialog-actions">
         <button type="button" className="btn ghost" onClick={onClose}>
           I'm staying
@@ -291,13 +304,60 @@ function LeaveDialog({ player, onClose }: { player: StoredPlayer; onClose: () =>
   );
 }
 
-function AddYourself({ initialName, onClose, onAdded }: { initialName: string; onClose: () => void; onAdded: () => void }) {
+function AddYourself({
+  initialName,
+  aiReady,
+  onClose,
+  onAdded,
+}: {
+  initialName: string;
+  aiReady: boolean;
+  onClose: () => void;
+  onAdded: () => void;
+}) {
+  const [words, setWords] = useState('');
+  const [guess, setGuess] = useState<ProfileGuess | undefined>();
+  const [reading, setReading] = useState(false);
+
+  const fillIn = () =>
+    attempt(async () => {
+      setReading(true);
+      try {
+        const answer = await api.aiFillProfile(words);
+        setGuess(answer);
+        if (Object.keys(answer).length === 0) notify("We couldn't pick anything out of that. Fill in the form below.", 'info');
+      } finally {
+        setReading(false);
+      }
+    });
+
   return (
     <Modal onClose={onClose}>
       <h2>Welcome!</h2>
       <p>Add yourself once and you'll be on the list from now on.</p>
       <PlayerForm
         mode="kiosk"
+        prefill={guess}
+        afterName={
+          aiReady && (
+            <div className="tell-us">
+              <label className="field">
+                <span>Tell us about your tennis</span>
+                <small className="help">
+                  Optional. In your own words, like "Played interclub years ago, back after a knee op, just want fun games". We'll fill in the form for you to
+                  check.
+                </small>
+                <textarea className="input" rows={2} maxLength={1000} value={words} onChange={(e) => setWords(e.target.value)} />
+              </label>
+              <button type="button" className="btn" disabled={reading || words.trim().length < 4} onClick={() => void fillIn()}>
+                {reading ? 'Reading…' : 'Fill in the form for me'}
+              </button>
+              {guess && Object.keys(guess).length > 0 && (
+                <p className="field-note">Filled in from what you said and marked in gold. Check each one and change anything that isn't right.</p>
+              )}
+            </div>
+          )
+        }
         initialName={initialName}
         submitLabel="Add me and check in"
         onCancel={onClose}

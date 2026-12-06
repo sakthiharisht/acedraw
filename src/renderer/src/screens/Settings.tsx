@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import type { ClubState } from '../../../shared/types';
+import type { AiStatus, ClubState } from '../../../shared/types';
 import { api, useClubLogo } from '../api';
 import { attempt, notify } from '../components/toast';
 
@@ -96,9 +96,11 @@ export function Settings({ state }: { state: ClubState }) {
         </div>
       </div>
 
+      <AiCard ai={state.ai} />
+
       <div className="card">
         <h2>Round length</h2>
-        <p>The timer starts when you publish a round. The bell rings on the board when it runs out.</p>
+        <p>The timer starts when you press Start the timer, once players are on court. The bell rings on the board when it runs out.</p>
         <form
           className="inline"
           onSubmit={(e) => {
@@ -144,6 +146,94 @@ export function Settings({ state }: { state: ClubState }) {
           </button>
         </form>
       </div>
+    </div>
+  );
+}
+
+const TRY_WORDS = 'Played interclub years ago, back after a knee op, just want fun games. Happy to play anyone.';
+
+function AiCard({ ai }: { ai: AiStatus }) {
+  const [trial, setTrial] = useState<{ seconds: number; answer: string } | null>(null);
+  const [trying, setTrying] = useState(false);
+  const smallPc = ai.memoryGb < 15;
+
+  const status: Record<AiStatus['state'], string> = {
+    off: smallPc
+      ? `Switched off. This PC has ${ai.memoryGb} GB of memory and the assistant needs about 16 GB, so it may be slow or fail here.`
+      : 'Switched off.',
+    'not-installed': "Ollama, the program that runs the assistant, isn't installed on this PC. Install it from ollama.com (this needs the internet once), then come back here.",
+    'not-running': "Ollama is installed but isn't running. AceDraw has tried to start it. If this doesn't change in a minute, start Ollama from the Start menu.",
+    'no-model': `Ollama is running, but the model (${ai.model}) isn't downloaded yet. It's about 3 GB and needs the internet once.`,
+    ready: `Ready, using ${ai.model}. It runs on this PC: nothing goes over the internet.`,
+  };
+
+  const tryIt = async () => {
+    setTrying(true);
+    const started = Date.now();
+    await attempt(async () => {
+      const guess = await api.aiFillProfile(TRY_WORDS);
+      setTrial({ seconds: (Date.now() - started) / 1000, answer: JSON.stringify(guess, null, 1).replace(/[{}"]/g, '').trim() });
+    });
+    setTrying(false);
+  };
+
+  const models = [...new Set([ai.model, ...ai.models])];
+  return (
+    <div className="card ai-card">
+      <h2>AI assistant</h2>
+      <p>
+        Helps new players fill in the sign-up form from their own words, and turns your notes into requests for the draw. It only suggests: nothing is
+        saved until a person checks it, and the draw never waits for it.
+      </p>
+      <div className={`ai-status ${ai.state}`}>
+        <span className="dot" />
+        {status[ai.state]}
+      </div>
+      {ai.pulling !== null && (
+        <div className="ai-progress">
+          <div style={{ width: `${Math.round(ai.pulling * 100)}%` }} />
+          <span>Downloading… {Math.round(ai.pulling * 100)}%</span>
+        </div>
+      )}
+      <div className="inline">
+        <button type="button" className={`btn ${ai.enabled ? 'ghost' : 'primary'}`} onClick={() => void attempt(() => api.setAiSettings({ enabled: !ai.enabled }))}>
+          {ai.enabled ? 'Switch off' : 'Switch on'}
+        </button>
+        {ai.state === 'no-model' && ai.pulling === null && (
+          <button type="button" className="btn primary" onClick={() => void attempt(() => api.downloadAiModel())}>
+            Download the model
+          </button>
+        )}
+        {ai.state === 'ready' && (
+          <button type="button" className="btn" disabled={trying} onClick={() => void tryIt()}>
+            {trying ? 'Trying…' : 'Try it'}
+          </button>
+        )}
+        {ai.enabled && ai.state !== 'ready' && (
+          <button type="button" className="btn ghost" onClick={() => void attempt(() => api.checkAi())}>
+            Check again
+          </button>
+        )}
+        {ai.enabled && models.length > 1 && (
+          <label className="inline model-pick">
+            <span>Model</span>
+            <select className="input" value={ai.model} onChange={(e) => void attempt(() => api.setAiSettings({ model: e.target.value }))}>
+              {models.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </div>
+      {trial && (
+        <div className="ai-trial">
+          <div className="muted">&ldquo;{TRY_WORDS}&rdquo;</div>
+          <pre>{trial.answer}</pre>
+          <div className="muted">Answered in {trial.seconds.toFixed(1)} seconds.</div>
+        </div>
+      )}
     </div>
   );
 }

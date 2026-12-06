@@ -12,8 +12,20 @@ import {
   type DrawResult,
   type PlayerId,
 } from '../engine';
-import type { ClubState, Draft, Feedback, NewPlayer, PlayerChanges, PublishedRound, StoredPlayer, Theme } from '../shared/types';
+import type {
+  AiStatus,
+  ClubState,
+  Draft,
+  Feedback,
+  NewPlayer,
+  NewRule,
+  PlayerChanges,
+  PublishedRound,
+  StoredPlayer,
+  Theme,
+} from '../shared/types';
 import { makeClub } from '../sim/club';
+import { defaultAiSettings, memoryGb, type AiSettings } from './ai/assistant';
 import type { ClubRepo } from './db/repo';
 
 export interface Clock {
@@ -57,6 +69,7 @@ export class ClubService {
   private bellTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly changeListeners = new Set<Listener>();
   private readonly bellListeners = new Set<Listener>();
+  private aiStatus: AiStatus;
 
   constructor(
     private readonly repo: ClubRepo,
@@ -70,6 +83,8 @@ export class ClubService {
     const lastEnded = repo.lastSessionEndedAt();
     if (lastEnded && lastEnded > repo.getSetting('lastReviewAt', '')) this.reviewRatings();
     this.scheduleBell();
+    const ai = this.aiSettings();
+    this.aiStatus = { state: 'off', enabled: ai.enabled, model: ai.model, models: [], memoryGb: memoryGb(), pulling: null };
   }
 
   onChange(listener: Listener): () => void {
@@ -102,7 +117,56 @@ export class ClubService {
       roundMinutes: this.roundMinutes(),
       organiserPinSet: this.repo.getSetting<string | null>('organiserPin', null) !== null,
       suggestions: this.repo.openSuggestions(),
+      rules: this.repo.rules(session?.id),
+      ai: this.aiStatus,
     };
+  }
+
+  // Draw rules
+
+  /** Adds rules for the draw (partners, keep apart, keep on a court) and redraws around them. */
+  addRules(rules: NewRule[]): void {
+    const players = new Map(this.repo.listPlayers(true).map((p) => [p.id, p]));
+    const courts = new Set(this.repo.listCourts().map((c) => c.id));
+    for (const rule of rules) {
+      const wanted = rule.kind === 'court' ? 1 : 2;
+      const ids = [...new Set(rule.players)];
+      if (ids.length !== wanted || ids.some((id) => !players.has(id))) {
+        throw new Error(rule.kind === 'court' ? 'Choose one player for a court rule' : 'Choose two different players');
+      }
+      if (rule.kind === 'court' && (!rule.courtId || !courts.has(rule.courtId))) throw new Error('Choose a court');
+    }
+    const session = rules.some((r) => r.today || r.kind === 'court') ? this.ensureSession() : this.repo.openSession();
+    this.repo.transaction(() => {
+      for (const rule of rules) this.repo.addRule({ ...rule, today: rule.today || rule.kind === 'court' }, session?.id ?? null, this.iso());
+    });
+    this.refreshDraft();
+    this.changed();
+  }
+
+  removeRule(id: string): void {
+    this.repo.removeRule(id);
+    this.refreshDraft();
+    this.changed();
+  }
+
+  // AI assistant
+
+  aiSettings(): AiSettings {
+    return { ...defaultAiSettings(), ...this.repo.getSetting<Partial<AiSettings>>('ai', {}) };
+  }
+
+  setAiSettings(changes: Partial<AiSettings>): void {
+    const next = { ...this.aiSettings(), ...changes };
+    if (!next.model.trim()) throw new Error('Choose a model');
+    this.repo.setSetting('ai', next);
+    this.changed();
+  }
+
+  /** The assistant reports here so the screens know whether to offer it. */
+  setAiStatus(status: AiStatus): void {
+    this.aiStatus = status;
+    this.changed();
   }
 
   // Players
@@ -116,10 +180,10 @@ export class ClubService {
     this.changed();
   }
 
-  checkOut(playerId: PlayerId, feedback?: Feedback): void {
+  checkOut(playerId: PlayerId, feedback?: Feedback, comment?: string): void {
     const session = this.repo.openSession();
     if (!session) return;
-    this.repo.checkOut(session.id, playerId, this.iso(), feedback);
+    this.repo.checkOut(session.id, playerId, this.iso(), feedback, comment?.slice(0, 500));
     this.refreshDraft();
     this.changed();
   }
@@ -189,7 +253,7 @@ export class ClubService {
       .filter((c) => keep.has(c.courtId))
       .map((c) => ({ courtId: c.courtId, teams: c.teams }));
     this.seed += 1;
-    const result = makeDraw({ ...input, locks: { courts: lockedCourts }, seed: this.seed });
+    const result = makeDraw({ ...input, locks: { ...input.locks, courts: lockedCourts }, seed: this.seed });
 
     // A kept court the engine couldn't keep (someone left, court closed) is no longer kept.
     const keptNow = new Set(result.courts.filter((c) => c.locked).map((c) => c.courtId));
@@ -432,6 +496,7 @@ export class ClubService {
       courts: this.repo.listCourts().filter((c) => c.available).map((c) => ({ id: c.id, name: c.name })),
       history: this.repo.history(session?.id, this.today(), DEFAULT_CONFIG.lookbackDays),
       requests: this.repo.requests(session?.id),
+      locks: { pins: this.repo.pins(session?.id) },
     };
   }
 

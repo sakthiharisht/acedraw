@@ -3,6 +3,7 @@ import type {
   CourtId,
   CourtKind,
   DrawWarning,
+  GameStyle,
   Player,
   PlayerId,
   PlayerPreferences,
@@ -10,6 +11,56 @@ import type {
 } from '../engine';
 
 export type Feedback = 'too-easy' | 'just-right' | 'too-hard';
+
+/** play together as partners, keep off the same court, or keep on one court. */
+export type RuleKind = 'partners' | 'apart' | 'court';
+
+/** Something the organiser wants from the draw. Court rules last one session; the others can stand. */
+export interface DrawRule {
+  id: string;
+  kind: RuleKind;
+  /** Two players for partners and apart, one for court. */
+  players: PlayerId[];
+  courtId: CourtId | null;
+  /** For today's session only; otherwise it stands until removed. */
+  today: boolean;
+  /** The organiser's note it came from, if any. */
+  note: string | null;
+}
+
+export type NewRule = Omit<DrawRule, 'id' | 'note'> & { note?: string };
+
+export type AiState = 'off' | 'not-installed' | 'not-running' | 'no-model' | 'ready';
+
+export interface AiStatus {
+  state: AiState;
+  enabled: boolean;
+  model: string;
+  /** Models downloaded on this PC. */
+  models: string[];
+  /** This PC's memory; the assistant wants about 16 GB. */
+  memoryGb: number;
+  /** 0 to 1 while a model is downloading, otherwise null. */
+  pulling: number | null;
+}
+
+/** What the assistant made of a new player's words. Anything they didn't say is left out. */
+export interface ProfileGuess {
+  selfRating?: SelfRating;
+  mixed?: boolean;
+  playWithStronger?: boolean;
+  playWithWeaker?: boolean;
+  singles?: boolean;
+  gameStyle?: GameStyle;
+  note?: string;
+}
+
+/** What the assistant made of an organiser's note: rules to confirm, and what it couldn't use. */
+export interface NoteReading {
+  rules: NewRule[];
+  /** Parts of the note that aren't something the draw can do, or names it couldn't match. */
+  leftOver: string[];
+}
 export type SelfRating = 'A' | 'B' | 'C';
 
 /** A player as the club keeps them. */
@@ -31,6 +82,7 @@ export interface NewPlayer {
   gender?: Player['gender'];
   preferences?: Partial<PlayerPreferences>;
   wtnDoubles?: number | null;
+  notes?: string;
 }
 
 export type PlayerChanges = Partial<Pick<StoredPlayer, 'name' | 'level' | 'provisional' | 'wtnDoubles' | 'notes' | 'active'>> & {
@@ -123,6 +175,9 @@ export interface ClubState {
   organiserPinSet: boolean;
   /** Waiting for an organiser, oldest first. */
   suggestions: Suggestion[];
+  /** Standing rules and today's. */
+  rules: DrawRule[];
+  ai: AiStatus;
 }
 
 /** Mid-grade for each self-rating: A2, B2, C2. */

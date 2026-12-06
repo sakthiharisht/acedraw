@@ -406,3 +406,46 @@ describe('rating review', () => {
     expect(reopened.getState().suggestions).toHaveLength(1);
   });
 });
+
+describe('draw rules', () => {
+  it('keeps partners together and a player on their court, and today\'s rules end with the session', () => {
+    const { club } = setup();
+    const [a, b, c] = addPlayers(club, 16);
+    const court3 = club.getState().courts[2]!.id;
+    club.addRules([
+      { kind: 'partners', players: [a!.id, b!.id], courtId: null, today: false },
+      { kind: 'court', players: [c!.id], courtId: court3, today: true },
+    ]);
+    club.makeDraft(false);
+    const draft = club.getState().draft!;
+    const teamOf = (id: string) => draft.courts.flatMap((m) => m.teams).find((t) => t.includes(id));
+    expect(teamOf(a!.id)).toContain(b!.id);
+    expect(draft.courts.find((m) => m.courtId === court3)!.teams.flat()).toContain(c!.id);
+    expect(club.getState().rules.map((r) => [r.kind, r.today])).toEqual([
+      ['partners', false],
+      ['court', true],
+    ]);
+
+    club.endSession();
+    // The standing rule stays; today's court rule went with the session.
+    expect(club.getState().rules.map((r) => r.kind)).toEqual(['partners']);
+    club.removeRule(club.getState().rules[0]!.id);
+    expect(club.getState().rules).toEqual([]);
+  });
+
+  it('refuses a rule with the wrong number of players or no court', () => {
+    const { club } = setup();
+    const [a] = addPlayers(club, 4);
+    expect(() => club.addRules([{ kind: 'apart', players: [a!.id, a!.id], courtId: null, today: true }])).toThrow('two different players');
+    expect(() => club.addRules([{ kind: 'court', players: [a!.id], courtId: null, today: true }])).toThrow('Choose a court');
+    expect(club.getState().rules).toEqual([]);
+  });
+
+  it('keeps what a player says at check-out', () => {
+    const { club, repo } = setup();
+    const [a] = addPlayers(club, 4);
+    club.checkOut(a!.id, 'just-right', '  More mixed please ');
+    const row = repo['db'].prepare('SELECT comment FROM attendance WHERE player_id = ?').get(a!.id) as { comment: string };
+    expect(row.comment).toBe('More mixed please');
+  });
+});

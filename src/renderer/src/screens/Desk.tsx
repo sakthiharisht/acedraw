@@ -2,6 +2,7 @@ import { useMemo, useState, type PointerEvent as ReactPointerEvent } from 'react
 import type { CourtAssignment, CourtId, PlayerId } from '../../../engine/types';
 import type { ClubState, StoredCourt, StoredPlayer } from '../../../shared/types';
 import { api, useNow } from '../api';
+import { DrawRules } from '../components/DrawRules';
 import { useDrag, type DragItem, type Dragging, type DropTarget } from '../components/drag';
 import { Modal } from '../components/Modal';
 import { PlayerChip } from '../components/Player';
@@ -132,6 +133,7 @@ export function Desk({ state }: { state: ClubState }) {
           </button>
         ))}
       </div>
+      <DrawRules state={state} />
       {draft && (
         <div className="hint">
           Drag a player onto another player to swap them, or drag a court's top bar to move the whole match to another court. Tapping two players

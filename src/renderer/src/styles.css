@@ -650,6 +650,9 @@ button {
   border-radius: 16px;
   padding: 28px;
   width: min(620px, 94vw);
+  /* A tall form scrolls inside the dialog, so its buttons stay reachable. */
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25);
 }
 
@@ -1726,4 +1729,220 @@ table.roster {
   justify-content: flex-end;
   gap: 10px;
   margin-top: 4px;
+}
+
+/* Requests for the draw */
+
+.rules {
+  margin: 8px 0 4px;
+}
+
+.rules-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.rule-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px 3px 10px;
+  border-radius: 999px;
+  background: var(--green-soft);
+  border: 1px solid var(--line-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.rule-chip.rule-apart {
+  background: var(--clay-soft);
+}
+
+.rule-chip.rule-court {
+  background: var(--amber-soft);
+}
+
+.rule-chip small {
+  font-weight: 500;
+  color: var(--ink-3);
+}
+
+.rule-chip button {
+  border: 0;
+  background: transparent;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  font-size: 15px;
+  line-height: 1;
+  color: var(--ink-2);
+}
+
+.rule-chip button:hover {
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.rules-add {
+  margin-top: 8px;
+  padding: 12px 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  display: grid;
+  gap: 12px;
+}
+
+.note-reading {
+  margin-top: 10px;
+  font-size: 14px;
+}
+
+.note-reading p {
+  margin: 0 0 4px;
+  color: var(--ink-2);
+}
+
+.note-reading ul {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.note-reading label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.note-reading label small {
+  font-weight: 500;
+  color: var(--ink-3);
+}
+
+.note-reading .left-over li {
+  color: #6f4a05;
+  background: var(--amber-soft);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 13px;
+}
+
+.rule-builder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.rule-builder select.input {
+  width: auto;
+  min-width: 170px;
+}
+
+/* The sign-up helper and answers it filled in */
+
+.tell-us {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: var(--green-soft);
+}
+
+.tell-us textarea {
+  resize: vertical;
+  font: inherit;
+}
+
+.tell-us .field-note {
+  margin: 10px 0 0;
+}
+
+.field.filled {
+  border-left: 4px solid var(--ball);
+  padding-left: 10px;
+}
+
+.field.comment {
+  margin-top: 14px;
+}
+
+/* AI assistant settings */
+
+.ai-status {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 4px 0 12px;
+  font-weight: 500;
+}
+
+.ai-status .dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+
+.ai-status.ready .dot {
+  background: var(--ok);
+}
+
+.ai-status.no-model .dot,
+.ai-status.not-running .dot,
+.ai-status.not-installed .dot {
+  background: var(--amber);
+}
+
+.ai-progress {
+  position: relative;
+  height: 24px;
+  margin-bottom: 12px;
+  border-radius: 6px;
+  background: var(--line);
+  overflow: hidden;
+}
+
+.ai-progress div {
+  height: 100%;
+  background: var(--green-2);
+  transition: width 0.3s;
+}
+
+.ai-progress span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.model-pick span {
+  font-size: 14px;
+  color: var(--ink-2);
+}
+
+.model-pick select.input {
+  width: auto;
+}
+
+.ai-trial {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--paper);
+  font-size: 14px;
+}
+
+.ai-trial pre {
+  margin: 6px 0;
+  font: 13px/1.5 ui-monospace, Consolas, monospace;
+  white-space: pre-wrap;
 }

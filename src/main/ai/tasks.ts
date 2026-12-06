@@ -1,0 +1,185 @@
+/**
+ * The assistant's jobs. Each one is instructions, a JSON shape the model must
+ * answer in (Ollama holds it to the shape), and code that checks the answer.
+ * Names and courts are matched here, not by the model.
+ */
+import type { CourtId, PlayerId } from '../../engine';
+import type { NewRule, NoteReading, ProfileGuess } from '../../shared/types';
+import type { AiTask } from './assistant';
+
+const nullable = (schema: object) => ({ anyOf: [schema, { type: 'null' }] });
+
+// A new player's words, for the sign-up form
+
+const PROFILE_SCHEMA = {
+  type: 'object',
+  properties: {
+    selfRating: nullable({ type: 'string', enum: ['A', 'B', 'C'] }),
+    playWithStronger: nullable({ type: 'boolean' }),
+    playWithWeaker: nullable({ type: 'boolean' }),
+    gameStyle: nullable({ type: 'string', enum: ['competitive', 'social', 'either'] }),
+    singles: nullable({ type: 'boolean' }),
+    doublesFormat: nullable({ type: 'string', enum: ['any', 'mixed', 'same-gender'] }),
+    note: { type: 'string' },
+  },
+  required: ['selfRating', 'playWithStronger', 'playWithWeaker', 'gameStyle', 'singles', 'doublesFormat', 'note'],
+};
+
+const PROFILE_SYSTEM = `You help a new member of a tennis club sign up for social doubles. Read what they say about their tennis and fill in their profile.
+Answer with JSON only. Use null for anything they don't say. Never guess: the player checks every answer.
+selfRating: only if they say how good they are or how much they play. A = strong player now, plays competitively or interclub. B = regular, solid club player. C = beginner, learning, or getting back after a long break. Exercise or fun alone says nothing about level.
+playWithStronger / playWithWeaker: whether they're happy to share a court with stronger or weaker (newer) players. Happy to play anyone, or don't mind who with, means true for both.
+gameStyle: competitive = wants hard-fought games; social = relaxed games for fun or exercise; either = says they don't mind.
+singles: only if they mention singles.
+doublesFormat: mixed = wants mixed doubles; same-gender = wants men's or women's doubles only; any = says they don't mind the format.
+note: anything else the organisers should know for the draw, such as an injury or a partner they come with, in a few plain words; "" if nothing.`;
+
+interface ProfileAnswer {
+  selfRating: 'A' | 'B' | 'C' | null;
+  playWithStronger: boolean | null;
+  playWithWeaker: boolean | null;
+  gameStyle: 'competitive' | 'social' | 'either' | null;
+  singles: boolean | null;
+  doublesFormat: 'any' | 'mixed' | 'same-gender' | null;
+  note: string;
+}
+
+export function profileTask(words: string): AiTask<ProfileGuess> {
+  return {
+    system: PROFILE_SYSTEM,
+    text: words.trim().slice(0, 1000),
+    schema: PROFILE_SCHEMA,
+    read: (answer) => {
+      const a = answer as ProfileAnswer;
+      const guess: ProfileGuess = {};
+      if (a.selfRating === 'A' || a.selfRating === 'B' || a.selfRating === 'C') guess.selfRating = a.selfRating;
+      if (typeof a.playWithStronger === 'boolean') guess.playWithStronger = a.playWithStronger;
+      if (typeof a.playWithWeaker === 'boolean') guess.playWithWeaker = a.playWithWeaker;
+      if (a.gameStyle === 'competitive' || a.gameStyle === 'social' || a.gameStyle === 'either') guess.gameStyle = a.gameStyle;
+      if (typeof a.singles === 'boolean') guess.singles = a.singles;
+      if (a.doublesFormat === 'mixed') guess.mixed = true;
+      if (a.doublesFormat === 'same-gender') guess.mixed = false;
+      const note = typeof a.note === 'string' ? a.note.trim().slice(0, 200) : '';
+      if (note) guess.note = note;
+      return guess;
+    },
+  };
+}
+
+// An organiser's note, for the draw
+
+export interface NamedPlayer {
+  id: PlayerId;
+  name: string;
+}
+export interface NamedCourt {
+  id: CourtId;
+  name: string;
+}
+
+const NOTE_SCHEMA = {
+  type: 'object',
+  properties: {
+    rules: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          kind: { type: 'string', enum: ['partners', 'apart', 'court', 'other'] },
+          players: { type: 'array', items: { type: 'string' } },
+          court: nullable({ type: 'string' }),
+          always: { type: 'boolean' },
+          words: { type: 'string' },
+        },
+        required: ['kind', 'players', 'court', 'always', 'words'],
+      },
+    },
+  },
+  required: ['rules'],
+};
+
+interface NoteAnswer {
+  rules: { kind: string; players: string[]; court: string | null; always: boolean; words: string }[];
+}
+
+export function noteTask(note: string, here: NamedPlayer[], everyone: NamedPlayer[], courts: NamedCourt[]): AiTask<NoteReading> {
+  const system = `You turn a tennis club organiser's note into rules for the doubles draw. Answer with JSON only.
+Players here today: ${here.map((p) => p.name).join(', ') || 'nobody yet'}.
+Courts: ${courts.map((c) => c.name).join(', ')}.
+Rule kinds:
+- partners: two players who should play on the same team.
+- apart: two players who should not be on the same court.
+- court: keep one player on one court today; court is the court's name as listed.
+- other: anything else, such as someone leaving early. The draw can't do these.
+players: full names exactly as listed. A name not listed: write it as the note does.
+always: true only if the note says it should apply every session from now on.
+words: the part of the note the rule comes from.`;
+  return {
+    system,
+    text: note.trim().slice(0, 1000),
+    schema: NOTE_SCHEMA,
+    read: (answer) => readNote(answer as NoteAnswer, here, everyone, courts),
+  };
+}
+
+export function readNote(answer: NoteAnswer, here: NamedPlayer[], everyone: NamedPlayer[], courts: NamedCourt[]): NoteReading {
+  const rules: NewRule[] = [];
+  const leftOver: string[] = [];
+  for (const r of answer.rules ?? []) {
+    const words = (r.words ?? '').trim();
+    if (r.kind !== 'partners' && r.kind !== 'apart' && r.kind !== 'court') {
+      if (words) leftOver.push(`"${words}" isn't something the draw can do. Keep it in mind when you check the draw.`);
+      continue;
+    }
+    const found = (r.players ?? []).map((name) => ({ name, player: matchPlayer(name, here, everyone) }));
+    const unknown = found.filter((f) => !f.player).map((f) => f.name);
+    if (unknown.length > 0) {
+      leftOver.push(`Couldn't tell who ${unknown.map((n) => `"${n}"`).join(' and ')} ${unknown.length === 1 ? 'is' : 'are'}${words ? ` in "${words}"` : ''}. Add it by hand.`);
+      continue;
+    }
+    const players = [...new Set(found.map((f) => f.player!.id))];
+    if (r.kind === 'court') {
+      const court = r.court ? matchCourt(r.court, courts) : null;
+      if (players.length !== 1 || !court) {
+        leftOver.push(`Couldn't tell which court or who${words ? ` in "${words}"` : ''}. Add it by hand.`);
+        continue;
+      }
+      rules.push({ kind: 'court', players, courtId: court.id, today: true, note: words || undefined });
+    } else {
+      if (players.length !== 2) {
+        leftOver.push(`A ${r.kind === 'partners' ? 'partners' : 'keep-apart'} rule needs two players${words ? `: "${words}"` : ''}. Add it by hand.`);
+        continue;
+      }
+      rules.push({ kind: r.kind, players, courtId: null, today: !r.always, note: words || undefined });
+    }
+  }
+  return { rules, leftOver };
+}
+
+/** A full name, or a first name only one person here (or failing that, at the club) has. */
+export function matchPlayer(name: string, here: NamedPlayer[], everyone: NamedPlayer[]): NamedPlayer | null {
+  const wanted = name.trim().toLowerCase().replace(/\s+/g, ' ');
+  if (!wanted) return null;
+  for (const group of [here, everyone]) {
+    const exact = group.filter((p) => p.name.toLowerCase() === wanted);
+    if (exact.length === 1) return exact[0]!;
+  }
+  if (wanted.includes(' ')) return null;
+  for (const group of [here, everyone]) {
+    const first = group.filter((p) => p.name.toLowerCase().split(' ')[0] === wanted);
+    if (first.length === 1) return first[0]!;
+    if (first.length > 1) return null;
+  }
+  return null;
+}
+
+/** "Court 3", "court 3" or "3". */
+export function matchCourt(name: string, courts: NamedCourt[]): NamedCourt | null {
+  const wanted = name.trim().toLowerCase();
+  const exact = courts.find((c) => c.name.toLowerCase() === wanted);
+  if (exact) return exact;
+  const number = wanted.match(/\d+/)?.[0];
+  if (!number) return null;
+  const byNumber = courts.filter((c) => c.name.match(/\d+/)?.[0] === number);
+  return byNumber.length === 1 ? byNumber[0]! : null;
+}
