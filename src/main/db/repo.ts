@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import type { CourtAssignment, CourtId, GameFeedback, NightRecord, PairRequest, PastRound, PlayerId, RatingSuggestion, Teams } from '../../engine';
+import type { CourtAssignment, CourtId, GameFeedback, PlayerPreferences, NightRecord, PairRequest, PastRound, PlayerId, RatingSuggestion, Teams } from '../../engine';
 import {
   SELF_RATING_LEVEL,
   type DrawRule,
   type Feedback,
   type NewPlayer,
   type NewRule,
+  type PlayerComment,
   type PlayerChanges,
   type PublishedCourt,
   type PublishedRound,
@@ -509,7 +510,7 @@ export class ClubRepo {
    */
   replaceRatingSuggestions(fresh: RatingSuggestion[], now: string): void {
     transaction(this.db, () => {
-      const open = this.openSuggestions();
+      const open = (this.db.prepare(`SELECT * FROM suggestions WHERE status = 'open' AND source = 'history'`).all() as Row[]).map(toSuggestion);
       const keep = new Set<string>();
       const update = this.db.prepare('UPDATE suggestions SET reasons = ? WHERE id = ?');
       const insert = this.db.prepare(
@@ -531,9 +532,33 @@ export class ClubRepo {
     });
   }
 
-  /** Drops a player's open suggestions, when an organiser changes their grade by hand. */
+  /** Drops a player's open grade suggestions, when an organiser changes their grade by hand. */
   dropOpenSuggestions(playerId: PlayerId): void {
-    this.db.prepare(`DELETE FROM suggestions WHERE player_id = ? AND status = 'open'`).run(playerId);
+    this.db.prepare(`DELETE FROM suggestions WHERE player_id = ? AND status = 'open' AND source = 'history'`).run(playerId);
+  }
+
+  /** A preference change the assistant read from a player's comment. */
+  addPreferenceSuggestion(playerId: PlayerId, level: number, changes: Partial<PlayerPreferences>, reasons: string[], now: string): void {
+    this.db
+      .prepare(`INSERT INTO suggestions (id, player_id, kind, payload, reasons, source, created_at) VALUES (?, ?, 'preferences', ?, ?, 'comment', ?)`)
+      .run(randomUUID(), playerId, JSON.stringify({ from: level, to: level, changes }), JSON.stringify(reasons), now);
+  }
+
+  /** Check-out comments since the given time, oldest first. */
+  commentsSince(since: string): (PlayerComment & { checkedOutAt: string })[] {
+    const rows = this.db
+      .prepare(
+        `SELECT a.player_id, a.feedback, a.comment, a.checked_out_at, s.date FROM attendance a JOIN sessions s ON s.id = a.session_id
+         WHERE a.comment IS NOT NULL AND a.checked_out_at > ? ORDER BY a.checked_out_at`,
+      )
+      .all(since) as Row[];
+    return rows.map((r) => ({
+      playerId: r.player_id as string,
+      date: r.date as string,
+      feedback: (r.feedback as Feedback | null) ?? null,
+      comment: r.comment as string,
+      checkedOutAt: r.checked_out_at as string,
+    }));
   }
 
   resolveSuggestion(id: string, status: 'approved' | 'dismissed', now: string): void {
@@ -579,13 +604,14 @@ function toPlayer(r: Row): StoredPlayer {
 }
 
 function toSuggestion(r: Row): Suggestion {
-  const payload = JSON.parse(r.payload as string) as { from: number; to: number };
+  const payload = JSON.parse(r.payload as string) as { from: number; to: number; changes?: Partial<PlayerPreferences> };
   return {
     id: r.id as string,
     playerId: r.player_id as string,
     kind: r.kind as Suggestion['kind'],
     from: payload.from,
     to: payload.to,
+    ...(payload.changes ? { changes: payload.changes } : {}),
     reasons: JSON.parse(r.reasons as string) as string[],
     createdAt: r.created_at as string,
   };

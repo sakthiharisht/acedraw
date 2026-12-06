@@ -3,7 +3,7 @@
  * answer in (Ollama holds it to the shape), and code that checks the answer.
  * Names and courts are matched here, not by the model.
  */
-import type { CourtId, PlayerId } from '../../engine';
+import type { CourtId, PlayerId, PlayerPreferences } from '../../engine';
 import type { NewRule, NoteReading, ProfileGuess } from '../../shared/types';
 import type { AiTask } from './assistant';
 
@@ -182,4 +182,47 @@ export function matchCourt(name: string, courts: NamedCourt[]): NamedCourt | nul
   if (!number) return null;
   const byNumber = courts.filter((c) => c.name.match(/\d+/)?.[0] === number);
   return byNumber.length === 1 ? byNumber[0]! : null;
+}
+
+// A player's check-out comment, for their preferences
+
+const COMMENT_SCHEMA = {
+  type: 'object',
+  properties: {
+    playWithStronger: nullable({ type: 'boolean' }),
+    playWithWeaker: nullable({ type: 'boolean' }),
+    gameStyle: nullable({ type: 'string', enum: ['competitive', 'social', 'either'] }),
+    singles: nullable({ type: 'boolean' }),
+    doublesFormat: nullable({ type: 'string', enum: ['any', 'mixed', 'same-gender'] }),
+  },
+  required: ['playWithStronger', 'playWithWeaker', 'gameStyle', 'singles', 'doublesFormat'],
+};
+
+const yesNo = (b: boolean) => (b ? 'yes' : 'no');
+
+export function commentTask(comment: string, now: PlayerPreferences): AiTask<Partial<PlayerPreferences>> {
+  const system = `A member of a tennis club left a comment for the organisers after social doubles. Decide whether it asks for a lasting change to the kind of games they get.
+Their settings now:
+- playWithStronger (happy to share a court with stronger players): ${yesNo(now.playWithStronger)}
+- playWithWeaker (happy to share a court with weaker or newer players): ${yesNo(now.playWithWeaker)}
+- gameStyle (competitive, social or either): ${now.gameStyle}
+- singles (plays singles when a court is free): ${yesNo(now.singles)}
+- doublesFormat (any, mixed, or same-gender for men's or women's doubles only): ${now.doublesFormat}
+Answer with JSON only: the new value of each setting the comment asks to change, and null for every other setting.
+Most comments change nothing: thanks, remarks about one game, the courts or the weather. Their level is not a setting: grades come from match results, so "too easy" or "I'm better than my grade" changes nothing here.`;
+  return {
+    system,
+    text: comment.trim().slice(0, 500),
+    schema: COMMENT_SCHEMA,
+    read: (answer) => {
+      const a = answer as Record<string, unknown>;
+      const changes: Partial<PlayerPreferences> = {};
+      if (typeof a.playWithStronger === 'boolean') changes.playWithStronger = a.playWithStronger;
+      if (typeof a.playWithWeaker === 'boolean') changes.playWithWeaker = a.playWithWeaker;
+      if (a.gameStyle === 'competitive' || a.gameStyle === 'social' || a.gameStyle === 'either') changes.gameStyle = a.gameStyle;
+      if (typeof a.singles === 'boolean') changes.singles = a.singles;
+      if (a.doublesFormat === 'any' || a.doublesFormat === 'mixed' || a.doublesFormat === 'same-gender') changes.doublesFormat = a.doublesFormat;
+      return changes;
+    },
+  };
 }

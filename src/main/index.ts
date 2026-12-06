@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, screen, shell } from 'electron';
 import { ACTION_NAMES, CHANNELS, type ActionName, type ClubActions } from '../shared/api';
 import { Assistant } from './ai/assistant';
-import { noteTask, profileTask } from './ai/tasks';
+import { commentTask, noteTask, profileTask } from './ai/tasks';
 import { backup } from './backup';
 import { runCapture } from './capture';
 import { ClubService } from './club';
@@ -117,7 +117,15 @@ async function start(): Promise<void> {
   backup(repo, join(dataDir, 'backups'), new Date());
   const club = new ClubService(repo);
   const assistant = new Assistant(() => club.aiSettings());
-  assistant.onStatus((status) => club.setAiStatus(status));
+  // After a session, and whenever the assistant becomes ready, it reads the comments it hasn't read yet.
+  const readComments = () =>
+    club
+      .readComments((comment, player) => assistant.ask(commentTask(comment, player.preferences)))
+      .catch((error: unknown) => console.warn('Comments left for later:', error instanceof Error ? error.message : error));
+  assistant.onStatus((status) => {
+    club.setAiStatus(status);
+    if (status.state === 'ready') void readComments();
+  });
   assistant.start();
   app.on('will-quit', () => assistant.stop());
 
@@ -141,6 +149,7 @@ async function start(): Promise<void> {
     endSession: () => {
       club.endSession();
       backup(repo, join(dataDir, 'backups'), new Date(), true);
+      void readComments();
     },
     reviewRatings: () => club.reviewRatings(),
     approveSuggestion: (id) => club.approveSuggestion(id),
@@ -215,7 +224,7 @@ async function start(): Promise<void> {
     if (board && !board.isDestroyed()) placeBoard(board);
   });
 
-  if (process.env.ACEDRAW_CAPTURE_DIR) await runCapture(club, main, board!, process.env.ACEDRAW_CAPTURE_DIR);
+  if (process.env.ACEDRAW_CAPTURE_DIR) await runCapture(club, main, board!, process.env.ACEDRAW_CAPTURE_DIR, readComments);
 }
 
 app

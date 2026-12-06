@@ -11,13 +11,13 @@ It runs fully offline on a Windows desktop, including its AI assistant, which ru
 In testing on the `alpha` branch.
 
 - Phase 1: draw engine, club database, check-in, organiser desk, players list, settings, the board and the Windows installer. Still to come: importing members from the old app.
-- Phase 2, under way: the after-session rating review, requests for the draw, and the AI assistant for sign-up and organiser notes. Still to come: reading players' check-out comments for the review, and profile summaries.
+- Phase 2, under way: the after-session rating review, requests for the draw, and the AI assistant for sign-up, organiser notes and players' check-out comments. Still to come: profile summaries.
 
 ## Screens
 
 - **Check in**: everyone on the club list, A to Z. Players tap their name to check in; the letters jump down the list and typing narrows it. The screen stays where it is after a check-in (and goes back to the top after a minute without use), and the welcome message has an Undo for a wrong tap. New players add themselves with an A, B or C rating, or describe their tennis in their own words and let the AI assistant fill in the form for them to check. Leaving asks how their games were, with room for a comment.
 - **Organiser** (PIN): the next round's draw. Drag a player onto another (or tap two) to swap them, and drag a court's top bar to move the whole match to another court; warnings update as you go. Lock a court to keep it when you redraw, or press Fix to make the single best swap for a court. Publish puts the draw on the board, where it says "Head to your court"; once everyone is on court, press **Start the timer** and the countdown begins. **Requests** above the courts keep two players together as partners, keep two apart, or keep someone on one court today; type a note and the AI assistant turns it into requests for you to confirm.
-- **Review** (PIN): after each session, suggested grade changes with their reasons, from six weeks of check-out feedback and the organiser's changes to the draws. Nothing changes until an organiser approves.
+- **Review** (PIN): after each session, suggested grade changes with their reasons, from six weeks of check-out feedback and the organiser's changes to the draws, and preference changes the AI assistant read in players' comments (such as wanting mixed doubles). The comments themselves are listed too. Nothing changes until an organiser approves. Grades only ever come from match history, never from what a player says about their level.
 - **Players** (PIN): confirm grades (A1 to C3), preferences, WTN and notes.
 - **Settings** (PIN): club name, club logo, colours, the AI assistant, round length and the organiser PIN.
 - **Board**: what the players see. Shows the courts, the countdown and who's sitting out, and rings the bell when time is up.

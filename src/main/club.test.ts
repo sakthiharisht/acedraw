@@ -449,3 +449,46 @@ describe('draw rules', () => {
     expect(row.comment).toBe('More mixed please');
   });
 });
+
+describe('players\' comments', () => {
+  it('turns a comment asking for different games into a preference change to approve', async () => {
+    const { club } = setup();
+    const [a, b] = addPlayers(club, 4);
+    club.checkOut(a!.id, 'just-right', 'More mixed doubles please');
+    club.checkOut(b!.id, 'just-right', 'Great night, thanks');
+    club.endSession();
+    expect(club.getState().comments.map((c) => c.comment)).toEqual(['Great night, thanks', 'More mixed doubles please']);
+
+    const read: string[] = [];
+    const added = await club.readComments(async (comment) => {
+      read.push(comment);
+      return comment.includes('mixed') ? { doublesFormat: 'mixed' as const, singles: false } : {};
+    });
+    // singles was already false, so only the real change is suggested.
+    expect(added).toBe(1);
+    const [s] = club.getState().suggestions;
+    expect(s).toMatchObject({ playerId: a!.id, kind: 'preferences', changes: { doublesFormat: 'mixed' } });
+    expect(s!.reasons[0]).toContain('"More mixed doubles please"');
+
+    // Read once only; a grade review afterwards leaves it alone.
+    expect(await club.readComments(async () => ({ singles: true }))).toBe(0);
+    club.reviewRatings();
+    expect(club.getState().suggestions).toHaveLength(1);
+
+    club.approveSuggestion(s!.id);
+    expect(club.getState().players.find((p) => p.id === a!.id)!.preferences.doublesFormat).toBe('mixed');
+    expect(read).toHaveLength(2);
+  });
+
+  it('leaves comments for later when the assistant cannot read them', async () => {
+    const { club } = setup();
+    const [a] = addPlayers(club, 4);
+    club.checkOut(a!.id, undefined, 'Could I play singles?');
+    await expect(
+      club.readComments(async () => {
+        throw new Error('The AI assistant is switched off');
+      }),
+    ).rejects.toThrow('switched off');
+    expect(await club.readComments(async () => ({ singles: true }))).toBe(1);
+  });
+});

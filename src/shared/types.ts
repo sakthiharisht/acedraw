@@ -144,19 +144,31 @@ export interface Draft {
 /** Everything the screens need, pushed from the main process on every change. */
 export type Theme = 'green' | 'navy';
 
-export type SuggestionKind = 'raise' | 'lower' | 'confirm';
+/** Grade changes come from match history; preference changes from what a player said at check-out. */
+export type SuggestionKind = 'raise' | 'lower' | 'confirm' | 'preferences';
 
 /** A change for an organiser to approve. Nothing changes until they do. */
 export interface Suggestion {
   id: string;
   playerId: PlayerId;
   kind: SuggestionKind;
-  /** Grade levels, as on players. */
+  /** Grade levels, as on players; the same for a preference change. */
   from: number;
   to: number;
+  /** For a preference change: the new values. */
+  changes?: Partial<PlayerPreferences>;
   /** Plain-English evidence. */
   reasons: string[];
   createdAt: string;
+}
+
+/** Something a player said when they checked out. */
+export interface PlayerComment {
+  playerId: PlayerId;
+  /** The session's date, YYYY-MM-DD. */
+  date: string;
+  feedback: Feedback | null;
+  comment: string;
 }
 
 export interface ClubState {
@@ -177,6 +189,8 @@ export interface ClubState {
   suggestions: Suggestion[];
   /** Standing rules and today's. */
   rules: DrawRule[];
+  /** Check-out comments from the last two weeks, newest first. */
+  comments: PlayerComment[];
   ai: AiStatus;
 }
 

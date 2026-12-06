@@ -17,7 +17,14 @@ function loaded(win: BrowserWindow): Promise<void> {
  * use them, screenshots each step, then quits. It swaps players, rings the
  * bell and sets a PIN, so it refuses to run on a database that has players.
  */
-export async function runCapture(club: ClubService, main: BrowserWindow, board: BrowserWindow, dir: string) {
+export async function runCapture(
+  club: ClubService,
+  main: BrowserWindow,
+  board: BrowserWindow,
+  dir: string,
+  /** What the app does after a session: the assistant reads players' comments. */
+  afterSession: () => Promise<unknown> = async () => undefined,
+) {
   if (club.getState().players.length > 0) {
     console.error('Capture mode needs an empty data folder: set ACEDRAW_DATA_DIR to a new folder.');
     app.exit(1);
@@ -171,7 +178,17 @@ export async function runCapture(club: ClubService, main: BrowserWindow, board: 
     club.checkOut(four[0]!.id, 'too-easy');
     club.checkOut(four[3]!.id, 'too-hard');
   }
+  // Asks for something they don't have yet, so the assistant has a change to suggest.
+  club.checkOut(
+    four[1]!.id,
+    'just-right',
+    four[1]!.preferences.singles
+      ? "Lovely morning. I'd rather not play singles any more, doubles only please."
+      : "Lovely morning. Could I play singles when a court's spare? I'd love a proper hit.",
+  );
+  club.checkOut(four[2]!.id, 'just-right', 'Court 3 is slippery near the net after the rain.');
   club.endSession();
+  await afterSession();
   await go('review');
   await shot(main, '19a-review');
 

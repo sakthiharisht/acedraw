@@ -1731,6 +1731,68 @@ table.roster {
   margin-top: 4px;
 }
 
+/* Preference changes and players' comments */
+
+.suggestion.preferences {
+  border-left-color: var(--ball);
+}
+
+.preference-changes {
+  list-style: none;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--paper);
+  display: grid;
+  gap: 4px;
+}
+
+.preference-changes .was {
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+
+.preference-changes .arrow {
+  margin: 0 6px;
+  color: var(--ink-3);
+}
+
+.comments {
+  margin-top: 28px;
+}
+
+.comments h2 {
+  margin: 0;
+  font: 600 22px var(--display);
+}
+
+.comments ul {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 10px;
+}
+
+.comments li {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+}
+
+.comment-who {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.comment-text {
+  margin-top: 4px;
+}
+
 /* Requests for the draw */
 
 .rules {

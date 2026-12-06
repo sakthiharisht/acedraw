@@ -11,6 +11,7 @@ import {
   type DrawLayout,
   type DrawResult,
   type PlayerId,
+  type PlayerPreferences,
 } from '../engine';
 import type {
   AiStatus,
@@ -44,6 +45,8 @@ export function localDate(d: Date): string {
 const REVIEW_DAYS = 42;
 /** How long a suggestion the organiser said no to stays quiet. */
 const DISMISSED_DAYS = 28;
+/** How far back the Review screen lists players' comments. */
+const COMMENT_DAYS = 14;
 const DAY_MS = 86_400_000;
 
 interface DraftState {
@@ -70,6 +73,7 @@ export class ClubService {
   private readonly changeListeners = new Set<Listener>();
   private readonly bellListeners = new Set<Listener>();
   private aiStatus: AiStatus;
+  private readingComments = false;
 
   constructor(
     private readonly repo: ClubRepo,
@@ -118,6 +122,10 @@ export class ClubService {
       organiserPinSet: this.repo.getSetting<string | null>('organiserPin', null) !== null,
       suggestions: this.repo.openSuggestions(),
       rules: this.repo.rules(session?.id),
+      comments: this.repo
+        .commentsSince(new Date(this.clock.now().getTime() - COMMENT_DAYS * DAY_MS).toISOString())
+        .reverse()
+        .map(({ checkedOutAt: _, ...c }) => c),
       ai: this.aiStatus,
     };
   }
@@ -402,12 +410,52 @@ export class ClubService {
     return found.length;
   }
 
-  /** Applies a suggestion: the new grade, confirmed. */
+  /**
+   * Has the assistant read check-out comments it hasn't read yet, and turns
+   * any that ask for different games into preference changes to approve.
+   * Stops at the first comment it can't read (the assistant is off or busy)
+   * and picks up from there next time.
+   */
+  async readComments(read: (comment: string, player: StoredPlayer) => Promise<Partial<PlayerPreferences>>): Promise<number> {
+    if (this.readingComments) return 0;
+    this.readingComments = true;
+    let added = 0;
+    try {
+      for (const c of this.repo.commentsSince(this.repo.getSetting('commentsReadUntil', ''))) {
+        const player = this.repo.getPlayer(c.playerId);
+        if (player?.active) {
+          const asked = await read(c.comment, player);
+          const changes = Object.fromEntries(
+            Object.entries(asked).filter(([key, value]) => value !== undefined && player.preferences[key as keyof PlayerPreferences] !== value),
+          ) as Partial<PlayerPreferences>;
+          if (Object.keys(changes).length > 0) {
+            const day = new Date(`${c.date}T12:00:00`).toLocaleDateString('en-NZ', { weekday: 'short', day: 'numeric', month: 'short' });
+            this.repo.addPreferenceSuggestion(player.id, player.level, changes, [`Said on ${day}: "${c.comment}"`], this.iso());
+            added++;
+          }
+        }
+        this.repo.setSetting('commentsReadUntil', c.checkedOutAt);
+      }
+    } finally {
+      this.readingComments = false;
+      if (added > 0) this.changed();
+    }
+    return added;
+  }
+
+  /** Applies a suggestion: the new grade, confirmed, or the new preferences. */
   approveSuggestion(id: string): StoredPlayer {
     const suggestion = this.repo.getSuggestion(id);
     if (!suggestion || suggestion.status !== 'open') throw new Error('That suggestion has already been dealt with');
     const player = this.repo.getPlayer(suggestion.playerId);
     if (!player) throw new Error('That player is no longer on the club list');
+    if (suggestion.kind === 'preferences') {
+      const updated = this.repo.updatePlayer(player.id, { preferences: suggestion.changes ?? {} }, this.iso());
+      this.repo.resolveSuggestion(id, 'approved', this.iso());
+      this.refreshDraft();
+      this.changed();
+      return updated;
+    }
     if (player.level !== suggestion.from) {
       this.repo.resolveSuggestion(id, 'dismissed', this.iso());
       this.changed();
