@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import {
   DEFAULT_CONFIG,
   evaluateDraw,
+  gradeOf,
   makeDraw,
   suggestFix,
   suggestRatings,
@@ -15,20 +16,26 @@ import {
 } from '../engine';
 import type {
   AiStatus,
+  AttendanceReport,
+  BoardKind,
   ClubState,
   Draft,
   Feedback,
   NewPlayer,
   NewRule,
+  OutdoorStyle,
   PlayerChanges,
   PlayerProfile,
   PublishedRound,
+  ReportPlayer,
+  SessionType,
+  SessionTypeChanges,
   StoredPlayer,
   Theme,
 } from '../shared/types';
 import { makeClub } from '../sim/club';
 import { defaultAiSettings, memoryGb, type AiSettings } from './ai/assistant';
-import type { ClubRepo } from './db/repo';
+import { addDays, type ClubRepo } from './db/repo';
 
 export interface Clock {
   now(): Date;
@@ -49,6 +56,13 @@ const DISMISSED_DAYS = 28;
 /** How far back the Review screen lists players' comments. */
 const COMMENT_DAYS = 14;
 const DAY_MS = 86_400_000;
+/** A session's usual time counts from this long before it starts: people arrive early. */
+const EARLY_MINUTES = 60;
+/** In the attendance report, a regular has stopped coming after this many days away... */
+const AWAY_DAYS = 21;
+/** ...having come this many times in the eight weeks before. */
+const REGULAR_VISITS = 3;
+const REGULAR_DAYS = 56;
 
 interface DraftState {
   /** The draft as it stands, with the organiser's changes. */
@@ -81,6 +95,7 @@ export class ClubService {
     private readonly clock: Clock = systemClock,
   ) {
     repo.ensureCourts(6);
+    repo.ensureSessionTypes(repo.getSetting('roundMinutes', 20));
     // A session left open from an earlier day is over.
     const open = repo.openSession();
     if (open && open.date !== this.today()) repo.endSession(open.id, this.iso());
@@ -109,6 +124,7 @@ export class ClubService {
   getState(): ClubState {
     const session = this.repo.openSession() ?? null;
     const courts = this.repo.listCourts();
+    const sessionType = this.sessionType();
     return {
       clubName: this.repo.getSetting('clubName', 'Avonhead Tennis Club'),
       clubLogoVersion: this.repo.getSetting<StoredLogo | null>('clubLogo', null)?.version ?? null,
@@ -119,16 +135,241 @@ export class ClubService {
       courts,
       current: session ? (this.repo.latestRound(session.id) ?? null) : null,
       draft: this.draft ? toDraft(this.draft) : null,
-      roundMinutes: this.roundMinutes(),
+      sessionType,
+      sessionTypes: this.repo.listSessionTypes(),
+      roundMinutes: sessionType.roundMinutes,
       organiserPinSet: this.repo.getSetting<string | null>('organiserPin', null) !== null,
       suggestions: this.repo.openSuggestions(),
       rules: this.repo.rules(session?.id),
       comments: this.repo
         .commentsSince(new Date(this.clock.now().getTime() - COMMENT_DAYS * DAY_MS).toISOString())
         .reverse()
-        .map(({ checkedOutAt: _, ...c }) => c),
+        .map(({ at: _, ...c }) => c),
       ai: this.aiStatus,
+      outdoorStyle: this.repo.getSetting<OutdoorStyle>('outdoorStyle', 'light'),
     };
+  }
+
+  // Kinds of session
+
+  /**
+   * The kind of session on now: the open session's; otherwise the one an
+   * organiser chose for today, or the one whose usual time it is, or the default.
+   */
+  sessionType(): SessionType {
+    const types = this.repo.listSessionTypes();
+    const open = this.repo.openSession();
+    if (open) return this.repo.getSessionType(open.typeId) ?? types[0]!;
+    const chosen = this.repo.getSetting<{ typeId: string; date: string } | null>('nextSessionType', null);
+    const picked = chosen?.date === this.today() ? types.find((t) => t.id === chosen.typeId) : undefined;
+    return picked ?? this.scheduledType(types);
+  }
+
+  /** Changes the kind of today's session, or of the next one if none is open. */
+  setSessionType(typeId: string): void {
+    const type = this.repo.listSessionTypes().find((t) => t.id === typeId);
+    if (!type) throw new Error('That kind of session no longer exists');
+    const open = this.repo.openSession();
+    if (open && open.date === this.today()) {
+      this.repo.setSessionType(open.id, typeId);
+      // Courts follow the kind of session until the first round goes up; after that the organiser's choice stands.
+      if (!this.repo.hasRounds(open.id)) this.useCourtsFor(type);
+      this.refreshDraft();
+    } else {
+      this.repo.setSetting('nextSessionType', { typeId, date: this.today() });
+    }
+    this.changed();
+  }
+
+  addSessionType(input: Omit<SessionType, 'id'>): SessionType {
+    const type = this.repo.addSessionType(this.checkSessionType(input));
+    this.changed();
+    return type;
+  }
+
+  updateSessionType(id: string, changes: SessionTypeChanges): SessionType {
+    const current = this.repo.getSessionType(id);
+    if (!current) throw new Error('That kind of session no longer exists');
+    const { id: _, ...rest } = current;
+    const type = this.repo.updateSessionType(id, this.checkSessionType({ ...rest, ...changes }, id));
+    this.changed();
+    return type;
+  }
+
+  removeSessionType(id: string): void {
+    const types = this.repo.listSessionTypes();
+    if (!types.some((t) => t.id === id)) return;
+    if (types.length === 1) throw new Error('The club needs at least one kind of session');
+    this.repo.removeSessionType(id);
+    this.changed();
+  }
+
+  /** The default is used when no usual time fits. */
+  makeDefaultSessionType(id: string): void {
+    if (!this.repo.listSessionTypes().some((t) => t.id === id)) throw new Error('That kind of session no longer exists');
+    this.repo.makeDefaultSessionType(id);
+    this.changed();
+  }
+
+  private checkSessionType(input: Omit<SessionType, 'id'>, id?: string): Omit<SessionType, 'id'> {
+    const name = input.name.trim();
+    if (!name) throw new Error('Give the session a name');
+    if (this.repo.listSessionTypes().some((t) => t.id !== id && t.name.toLowerCase() === name.toLowerCase())) {
+      throw new Error(`There is already a session called ${name}`);
+    }
+    const minutes = Math.round(input.roundMinutes);
+    if (!Number.isFinite(minutes) || minutes < 1 || minutes > 120) throw new Error('Rounds must be 1 to 120 minutes');
+    if (!['everyone', 'adults', 'juniors'].includes(input.who)) throw new Error('Choose who the session is for');
+    const courts = new Set(this.repo.listCourts().map((c) => c.id));
+    if (input.courts.some((c) => !courts.has(c))) throw new Error('That court no longer exists');
+    for (const t of input.times) {
+      if (!Number.isInteger(t.day) || t.day < 0 || t.day > 6) throw new Error('Choose a day');
+      const from = minutesOf(t.from);
+      const to = minutesOf(t.to);
+      if (from === null || to === null) throw new Error('Times look like 9:30 or 13:00');
+      if (from >= to) throw new Error('A session must finish after it starts');
+    }
+    return { name, roundMinutes: minutes, who: input.who, courts: [...new Set(input.courts)], times: input.times };
+  }
+
+  /** The kind of session whose usual time it is now, or the default. */
+  private scheduledType(types: SessionType[]): SessionType {
+    const now = this.clock.now();
+    const minutes = now.getHours() * 60 + now.getMinutes();
+    const fits = types.find((t) =>
+      t.times.some((time) => time.day === now.getDay() && minutes >= (minutesOf(time.from) ?? 0) - EARLY_MINUTES && minutes < (minutesOf(time.to) ?? 0)),
+    );
+    return fits ?? types[0]!;
+  }
+
+  /** Opens the courts a kind of session uses and closes the rest. */
+  private useCourtsFor(type: SessionType): void {
+    for (const court of this.repo.listCourts()) {
+      this.repo.setCourtAvailable(court.id, type.courts.length === 0 || type.courts.includes(court.id));
+    }
+  }
+
+  // Feedback any time
+
+  /** Something a player tells the organisers on the feedback screen, at any time. */
+  leaveComment(playerId: PlayerId, comment: string): void {
+    const player = this.repo.getPlayer(playerId);
+    if (!player?.active) throw new Error('That player is not on the club list');
+    const text = comment.trim().slice(0, 500);
+    if (!text) throw new Error('Write something first');
+    this.repo.addComment(playerId, this.today(), text, this.iso());
+    this.changed();
+  }
+
+  // Attendance
+
+  /**
+   * Who came and how often between two dates (YYYY-MM-DD, both included), for
+   * one kind of session or all of them. Also finds regulars who have stopped
+   * coming, as of the last date.
+   */
+  attendanceReport(from: string, to: string, typeId: string | null = null): AttendanceReport {
+    if (!isDate(from) || !isDate(to) || from > to) throw new Error('Choose a start date before the end date');
+    const sessions = this.repo.sessionsBetween(from, to, typeId);
+    const seen = this.repo.firstAndLastSeen(typeId);
+    const visits = new Map<PlayerId, number>();
+    const report = sessions.map((s) => {
+      let newPlayers = 0;
+      for (const id of s.players) {
+        if (!visits.has(id) && (seen.get(id)?.first ?? from) >= from) newPlayers++;
+        visits.set(id, (visits.get(id) ?? 0) + 1);
+      }
+      return { id: s.id, date: s.date, typeId: s.typeId, players: s.players.length, newPlayers };
+    });
+    const toPlayer = (playerId: PlayerId, n: number): ReportPlayer => ({
+      playerId,
+      visits: n,
+      firstSeen: seen.get(playerId)?.first ?? from,
+      lastSeen: seen.get(playerId)?.last ?? to,
+    });
+    const byVisits = (a: ReportPlayer, b: ReportPlayer) => b.visits - a.visits || b.lastSeen.localeCompare(a.lastSeen);
+
+    // Regulars who have stopped coming: judged on the weeks before the last date, whatever the period.
+    const awayFrom = addDays(to, -(AWAY_DAYS - 1));
+    const recent = this.repo.sessionsBetween(addDays(awayFrom, -REGULAR_DAYS), to, typeId);
+    const before = new Map<PlayerId, number>();
+    const cameLately = new Set<PlayerId>();
+    for (const s of recent) {
+      for (const id of s.players) {
+        if (s.date >= awayFrom) cameLately.add(id);
+        else before.set(id, (before.get(id) ?? 0) + 1);
+      }
+    }
+    const active = new Set(this.repo.listPlayers().map((p) => p.id));
+    // After a break (the club shut for a few weeks), nobody has stopped coming.
+    const heldLately = recent.filter((s) => s.date >= awayFrom).length;
+    const missing =
+      heldLately < 2
+        ? []
+        : [...before]
+            // Anyone here today, in a session not yet ended, has not stopped coming either.
+            .filter(([id, n]) => n >= REGULAR_VISITS && !cameLately.has(id) && active.has(id) && (seen.get(id)?.last ?? '') < awayFrom)
+            .map(([id, n]) => toPlayer(id, n))
+            .sort(byVisits);
+
+    return {
+      from,
+      to,
+      typeId,
+      sessions: report,
+      players: [...visits].map(([id, n]) => toPlayer(id, n)).sort(byVisits),
+      missing,
+    };
+  }
+
+  /** The attendance report as a spreadsheet: every check-in, or each player's totals. */
+  attendanceCsv(kind: 'check-ins' | 'players', from: string, to: string, typeId: string | null = null): string {
+    if (kind === 'check-ins') {
+      if (!isDate(from) || !isDate(to) || from > to) throw new Error('Choose a start date before the end date');
+      const rows = this.repo.checkInsBetween(from, to, typeId).map((r) => [
+        r.date,
+        weekday(r.date),
+        r.session,
+        r.name,
+        timeOfDay(r.checkedInAt),
+        r.checkedOutAt ? timeOfDay(r.checkedOutAt) : '',
+        r.feedback ? FEEDBACK_WORDS[r.feedback] : '',
+      ]);
+      return toCsv([['Date', 'Day', 'Session', 'Player', 'Checked in', 'Checked out', 'Their games'], ...rows]);
+    }
+    const report = this.attendanceReport(from, to, typeId);
+    const players = new Map(this.repo.listPlayers(true).map((p) => [p.id, p]));
+    const rows = report.players.map((r) => {
+      const p = players.get(r.playerId);
+      return [p?.name ?? '', p?.junior ? 'Yes' : '', p ? gradeOf(p.level) : '', String(r.visits), String(report.sessions.length), r.firstSeen, r.lastSeen];
+    });
+    return toCsv([['Player', 'Junior', 'Grade', 'Sessions', 'Out of', 'First came', 'Last came'], ...rows]);
+  }
+
+  // Screens
+
+  outdoorStyle(): OutdoorStyle {
+    return this.repo.getSetting<OutdoorStyle>('outdoorStyle', 'light');
+  }
+
+  setOutdoorStyle(style: OutdoorStyle): void {
+    if (style !== 'light' && style !== 'dark') throw new Error('Unknown style');
+    this.repo.setSetting('outdoorStyle', style);
+    this.changed();
+  }
+
+  /** What each extra screen shows, by the screen's id, as the organiser set it. */
+  screenUses(): Record<string, BoardKind | null> {
+    return this.repo.getSetting<Record<string, BoardKind | null>>('screens', {});
+  }
+
+  setScreenUse(screenId: string, shows: BoardKind | null): void {
+    if (shows !== null && shows !== 'inside' && shows !== 'outdoor') throw new Error('Unknown board');
+    const uses = { ...this.screenUses() };
+    // One screen for each board: choosing a board for this screen takes it off any other.
+    if (shows) for (const [id, use] of Object.entries(uses)) if (use === shows && id !== screenId) uses[id] = null;
+    uses[screenId] = shows;
+    this.repo.setSetting('screens', uses);
   }
 
   // Draw rules
@@ -435,7 +676,7 @@ export class ClubService {
             added++;
           }
         }
-        this.repo.setSetting('commentsReadUntil', c.checkedOutAt);
+        this.repo.setSetting('commentsReadUntil', c.at);
       }
     } finally {
       this.readingComments = false;
@@ -499,7 +740,7 @@ export class ClubService {
         .filter((c) => c.playerId === playerId)
         .reverse()
         .slice(0, 3)
-        .map(({ checkedOutAt: _, ...c }) => c),
+        .map(({ at: _, ...c }) => c),
     };
   }
 
@@ -568,11 +809,6 @@ export class ClubService {
     this.changed();
   }
 
-  setRoundMinutes(minutes: number): void {
-    if (!Number.isFinite(minutes) || minutes < 1 || minutes > 120) throw new Error('Rounds must be 1 to 120 minutes');
-    this.repo.setSetting('roundMinutes', Math.round(minutes));
-    this.changed();
-  }
 
   // Organiser PIN
 
@@ -620,7 +856,10 @@ export class ClubService {
       this.repo.endSession(open.id, this.iso());
       this.draft = null;
     }
-    return this.repo.startSession(this.today(), this.iso());
+    const type = this.sessionType();
+    this.repo.setSetting('nextSessionType', null);
+    this.useCourtsFor(type);
+    return this.repo.startSession(this.today(), this.iso(), type.id);
   }
 
   private currentRound(): PublishedRound | undefined {
@@ -657,7 +896,7 @@ export class ClubService {
   }
 
   private roundMinutes(): number {
-    return this.repo.getSetting('roundMinutes', 20);
+    return this.sessionType().roundMinutes;
   }
 
   private today(): string {
@@ -709,6 +948,36 @@ function toDraft(d: DraftState): Draft {
     editedCourts: [...d.edited],
     swaps: d.swaps,
   };
+}
+
+/** Minutes after midnight from "9:30" or "13:00", or null if it isn't a time. */
+export function minutesOf(time: string): number | null {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(time.trim());
+  if (!m) return null;
+  const hours = Number(m[1]);
+  const minutes = Number(m[2]);
+  return hours < 24 && minutes < 60 ? hours * 60 + minutes : null;
+}
+
+const isDate = (date: string) => /^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(Date.parse(`${date}T00:00:00Z`));
+const weekday = (date: string) => new Date(`${date}T12:00:00`).toLocaleDateString('en-NZ', { weekday: 'long' });
+/** "14:05", in this PC's time zone. */
+const timeOfDay = (iso: string) => {
+  const d = new Date(iso);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
+const FEEDBACK_WORDS: Record<Feedback, string> = { 'too-easy': 'Too easy', 'just-right': 'Just right', 'too-hard': 'Too hard' };
+
+/**
+ * Rows as CSV for Excel. A cell that starts like a formula gets a leading
+ * apostrophe, so a name typed as "=..." stays text in the spreadsheet.
+ */
+export function toCsv(rows: string[][]): string {
+  const cell = (value: string) => {
+    const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+    return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
+  };
+  return rows.map((row) => row.map(cell).join(',')).join('\r\n') + '\r\n';
 }
 
 function hashPin(pin: string, salt: string): string {

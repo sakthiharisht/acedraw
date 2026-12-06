@@ -14,6 +14,10 @@ import {
   type PublishedRound,
   type RuleKind,
   type Session,
+  type SessionFor,
+  type SessionTime,
+  type SessionType,
+  type SessionTypeChanges,
   type StoredCourt,
   type StoredPlayer,
   type Suggestion,
@@ -49,8 +53,8 @@ export class ClubRepo {
     this.db
       .prepare(
         `INSERT INTO players (id, name, level, provisional, gender, play_with_stronger, play_with_weaker,
-           game_style, singles, doubles_format, wtn_doubles, notes, created_at, updated_at)
-         VALUES (:id, :name, :level, :provisional, :gender, :stronger, :weaker, :style, :singles, :format, :wtn, :notes, :now, :now)`,
+           game_style, singles, doubles_format, wtn_doubles, notes, junior, created_at, updated_at)
+         VALUES (:id, :name, :level, :provisional, :gender, :stronger, :weaker, :style, :singles, :format, :wtn, :notes, :junior, :now, :now)`,
       )
       .run({
         id,
@@ -65,6 +69,7 @@ export class ClubRepo {
         format: prefs.doublesFormat ?? 'any',
         wtn: input.wtnDoubles ?? null,
         notes: input.notes?.trim() ?? '',
+        junior: bit(input.junior ?? false),
         now,
       });
     return this.getPlayer(id)!;
@@ -87,7 +92,7 @@ export class ClubRepo {
       .prepare(
         `UPDATE players SET name = :name, level = :level, provisional = :provisional, gender = :gender,
            play_with_stronger = :stronger, play_with_weaker = :weaker, game_style = :style, singles = :singles,
-           doubles_format = :format, wtn_doubles = :wtn, notes = :notes, active = :active, updated_at = :now
+           doubles_format = :format, wtn_doubles = :wtn, notes = :notes, junior = :junior, active = :active, updated_at = :now
          WHERE id = :id`,
       )
       .run({
@@ -103,6 +108,7 @@ export class ClubRepo {
         format: prefs.doublesFormat,
         wtn: next.wtnDoubles,
         notes: next.notes,
+        junior: bit(next.junior),
         active: bit(next.active),
         now,
       });
@@ -145,10 +151,82 @@ export class ClubRepo {
     return row ? toSession(row) : undefined;
   }
 
-  startSession(date: string, now: string): Session {
+  startSession(date: string, now: string, typeId: string): Session {
     const id = randomUUID();
-    this.db.prepare('INSERT INTO sessions (id, date, started_at) VALUES (?, ?, ?)').run(id, date, now);
+    this.db.prepare('INSERT INTO sessions (id, date, started_at, type_id) VALUES (?, ?, ?, ?)').run(id, date, now, typeId);
     return toSession(this.db.prepare('SELECT * FROM sessions WHERE id = ?').get(id) as Row);
+  }
+
+  setSessionType(sessionId: string, typeId: string): void {
+    this.db.prepare('UPDATE sessions SET type_id = ? WHERE id = ?').run(typeId, sessionId);
+  }
+
+  /** True once a round of the session has been published. */
+  hasRounds(sessionId: string): boolean {
+    return this.db.prepare('SELECT 1 FROM rounds WHERE session_id = ? LIMIT 1').get(sessionId) !== undefined;
+  }
+
+  // Kinds of session
+
+  /** The kinds of session, the default (first) first. */
+  listSessionTypes(includeRemoved = false): SessionType[] {
+    const rows = this.db
+      .prepare(`SELECT * FROM session_types ${includeRemoved ? '' : 'WHERE active = 1'} ORDER BY sort_order, rowid`)
+      .all() as Row[];
+    return rows.map(toSessionType);
+  }
+
+  getSessionType(id: string): SessionType | undefined {
+    const row = this.db.prepare('SELECT * FROM session_types WHERE id = ?').get(id) as Row | undefined;
+    return row ? toSessionType(row) : undefined;
+  }
+
+  /**
+   * The first time: one kind of session, Scheduled Play, with the round length
+   * already set, and every earlier session counted as one.
+   */
+  ensureSessionTypes(roundMinutes: number): void {
+    transaction(this.db, () => {
+      const existing = this.db.prepare('SELECT id FROM session_types ORDER BY sort_order, rowid LIMIT 1').get() as Row | undefined;
+      let first = existing?.id as string | undefined;
+      if (!first) {
+        first = 'scheduled-play';
+        this.db
+          .prepare(`INSERT INTO session_types (id, name, round_minutes, who, sort_order) VALUES (?, 'Scheduled Play', ?, 'adults', 0)`)
+          .run(first, roundMinutes);
+      }
+      this.db.prepare('UPDATE sessions SET type_id = ? WHERE type_id IS NULL').run(first);
+    });
+  }
+
+  addSessionType(type: Omit<SessionType, 'id'>): SessionType {
+    const id = randomUUID();
+    const last = this.db.prepare('SELECT MAX(sort_order) AS n FROM session_types').get() as { n: number | null };
+    this.db
+      .prepare('INSERT INTO session_types (id, name, round_minutes, who, courts, times, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(id, type.name, type.roundMinutes, type.who, JSON.stringify(type.courts), JSON.stringify(type.times), (last.n ?? 0) + 1);
+    return this.getSessionType(id)!;
+  }
+
+  updateSessionType(id: string, changes: SessionTypeChanges): SessionType {
+    const current = this.getSessionType(id);
+    if (!current) throw new Error('That kind of session no longer exists');
+    const next = { ...current, ...changes };
+    this.db
+      .prepare('UPDATE session_types SET name = ?, round_minutes = ?, who = ?, courts = ?, times = ? WHERE id = ?')
+      .run(next.name, next.roundMinutes, next.who, JSON.stringify(next.courts), JSON.stringify(next.times), id);
+    return this.getSessionType(id)!;
+  }
+
+  /** Takes a kind of session off the list. Past sessions keep it, so reports still name them. */
+  removeSessionType(id: string): void {
+    this.db.prepare('UPDATE session_types SET active = 0 WHERE id = ?').run(id);
+  }
+
+  /** Puts a kind of session first, which makes it the default. */
+  makeDefaultSessionType(id: string): void {
+    const first = this.db.prepare('SELECT MIN(sort_order) AS n FROM session_types').get() as { n: number | null };
+    this.db.prepare('UPDATE session_types SET sort_order = ? WHERE id = ?').run((first.n ?? 0) - 1, id);
   }
 
   /** Ends the session: everyone still here is checked out, and any round still running ends. */
@@ -575,20 +653,83 @@ export class ClubRepo {
       .run(randomUUID(), playerId, JSON.stringify({ from: level, to: level, changes }), JSON.stringify(reasons), now);
   }
 
-  /** Check-out comments since the given time, oldest first. */
-  commentsSince(since: string): (PlayerComment & { checkedOutAt: string })[] {
+  /** What a player tells the organisers away from check-out. */
+  addComment(playerId: PlayerId, date: string, comment: string, now: string): void {
+    this.db.prepare('INSERT INTO comments (id, player_id, date, comment, created_at) VALUES (?, ?, ?, ?, ?)').run(randomUUID(), playerId, date, comment, now);
+  }
+
+  /** What players told the organisers since the given time, at check-out or on the feedback screen, oldest first. */
+  commentsSince(since: string): (PlayerComment & { at: string })[] {
     const rows = this.db
       .prepare(
-        `SELECT a.player_id, a.feedback, a.comment, a.checked_out_at, s.date FROM attendance a JOIN sessions s ON s.id = a.session_id
-         WHERE a.comment IS NOT NULL AND a.checked_out_at > ? ORDER BY a.checked_out_at`,
+        `SELECT a.player_id, a.feedback, a.comment, a.checked_out_at AS at, s.date FROM attendance a JOIN sessions s ON s.id = a.session_id
+         WHERE a.comment IS NOT NULL AND a.checked_out_at > :since
+         UNION ALL
+         SELECT player_id, NULL, comment, created_at, date FROM comments WHERE created_at > :since
+         ORDER BY at`,
       )
-      .all(since) as Row[];
+      .all({ since }) as Row[];
     return rows.map((r) => ({
       playerId: r.player_id as string,
       date: r.date as string,
       feedback: (r.feedback as Feedback | null) ?? null,
       comment: r.comment as string,
-      checkedOutAt: r.checked_out_at as string,
+      at: r.at as string,
+    }));
+  }
+
+  // Attendance reports
+
+  /** Finished sessions between two dates that somebody came to, oldest first, with who came. */
+  sessionsBetween(from: string, to: string, typeId: string | null): { id: string; date: string; typeId: string; players: PlayerId[] }[] {
+    const rows = this.db
+      .prepare(
+        `SELECT s.id, s.date, s.type_id, a.player_id FROM sessions s JOIN attendance a ON a.session_id = s.id
+         WHERE s.ended_at IS NOT NULL AND s.date >= ? AND s.date <= ? AND (? IS NULL OR s.type_id = ?)
+         ORDER BY s.started_at, a.checked_in_at`,
+      )
+      .all(from, to, typeId, typeId) as Row[];
+    const sessions = new Map<string, { id: string; date: string; typeId: string; players: PlayerId[] }>();
+    for (const r of rows) {
+      let session = sessions.get(r.id as string);
+      if (!session) {
+        session = { id: r.id as string, date: r.date as string, typeId: (r.type_id as string | null) ?? '', players: [] };
+        sessions.set(session.id, session);
+      }
+      session.players.push(r.player_id as string);
+    }
+    return [...sessions.values()];
+  }
+
+  /** Each player's first and most recent session ever, of one kind or of any. */
+  firstAndLastSeen(typeId: string | null): Map<PlayerId, { first: string; last: string }> {
+    const rows = this.db
+      .prepare(
+        `SELECT a.player_id, MIN(s.date) AS first, MAX(s.date) AS last FROM attendance a JOIN sessions s ON s.id = a.session_id
+         WHERE (? IS NULL OR s.type_id = ?) GROUP BY a.player_id`,
+      )
+      .all(typeId, typeId) as Row[];
+    return new Map(rows.map((r) => [r.player_id as string, { first: r.first as string, last: r.last as string }]));
+  }
+
+  /** Every check-in between two dates, for a spreadsheet. */
+  checkInsBetween(from: string, to: string, typeId: string | null) {
+    const rows = this.db
+      .prepare(
+        `SELECT s.date, COALESCE(t.name, '') AS session, p.name, a.checked_in_at, a.checked_out_at, a.feedback
+         FROM attendance a JOIN sessions s ON s.id = a.session_id JOIN players p ON p.id = a.player_id
+         LEFT JOIN session_types t ON t.id = s.type_id
+         WHERE s.date >= ? AND s.date <= ? AND (? IS NULL OR s.type_id = ?)
+         ORDER BY s.started_at, a.checked_in_at`,
+      )
+      .all(from, to, typeId, typeId) as Row[];
+    return rows.map((r) => ({
+      date: r.date as string,
+      session: r.session as string,
+      name: r.name as string,
+      checkedInAt: r.checked_in_at as string,
+      checkedOutAt: (r.checked_out_at as string | null) ?? null,
+      feedback: (r.feedback as Feedback | null) ?? null,
     }));
   }
 
@@ -629,6 +770,7 @@ function toPlayer(r: Row): StoredPlayer {
     },
     wtnDoubles: (r.wtn_doubles as number | null) ?? null,
     notes: r.notes as string,
+    junior: r.junior === 1,
     active: r.active === 1,
     createdAt: r.created_at as string,
   };
@@ -665,6 +807,18 @@ function toSession(r: Row): Session {
     date: r.date as string,
     startedAt: r.started_at as string,
     endedAt: (r.ended_at as string | null) ?? null,
+    typeId: (r.type_id as string | null) ?? '',
+  };
+}
+
+function toSessionType(r: Row): SessionType {
+  return {
+    id: r.id as string,
+    name: r.name as string,
+    roundMinutes: Number(r.round_minutes),
+    who: r.who as SessionFor,
+    courts: JSON.parse(r.courts as string) as CourtId[],
+    times: JSON.parse(r.times as string) as SessionTime[],
   };
 }
 

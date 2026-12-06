@@ -10,7 +10,7 @@ import { grade, GRADES, playersById } from '../format';
 /** The club list: organisers confirm grades and keep preferences up to date. */
 export function Players({ state }: { state: ClubState }) {
   const [filter, setFilter] = useState('');
-  const [show, setShow] = useState<'all' | 'here' | 'new' | 'archived'>('all');
+  const [show, setShow] = useState<'all' | 'here' | 'new' | 'juniors' | 'archived'>('all');
   const [profileOf, setProfileOf] = useState<StoredPlayer | null>(null);
   const present = useMemo(() => new Set(state.present), [state.present]);
 
@@ -20,9 +20,11 @@ export function Players({ state }: { state: ClubState }) {
     if (!p.active) return false;
     if (show === 'here') return present.has(p.id);
     if (show === 'new') return p.provisional;
+    if (show === 'juniors') return p.junior;
     return true;
   });
   const newCount = state.players.filter((p) => p.active && p.provisional).length;
+  const juniorCount = state.players.filter((p) => p.active && p.junior).length;
 
   if (state.players.length === 0) {
     return (
@@ -55,8 +57,9 @@ export function Players({ state }: { state: ClubState }) {
           {(
             [
               ['all', 'Everyone'],
-              ['here', `Here tonight (${state.present.length})`],
+              ['here', `Here today (${state.present.length})`],
               ['new', `To confirm (${newCount})`],
+              ['juniors', `Juniors (${juniorCount})`],
               ['archived', 'Archived'],
             ] as const
           ).map(([key, label]) => (
@@ -81,6 +84,7 @@ export function Players({ state }: { state: ClubState }) {
             <th style={{ width: 64 }}>Singles</th>
             <th style={{ width: 130 }} title="Would they like mixed doubles?">Mixed?</th>
             <th style={{ width: 76 }}>WTN</th>
+            <th style={{ width: 54 }} title="Plays at junior sessions">Junior</th>
             <th>Notes</th>
             <th style={{ width: 170 }} />
           </tr>
@@ -171,6 +175,9 @@ function Row({ player: p, here, onProfile }: { player: StoredPlayer; here: boole
         />
       </td>
       <td>
+        <input type="checkbox" className="check" checked={p.junior} title="Plays at junior sessions" onChange={(e) => save({ junior: e.target.checked })} />
+      </td>
+      <td>
         <BlurInput value={p.notes} placeholder="Add a note" onSave={(notes) => save({ notes })} />
       </td>
       <td className="row-actions">
@@ -225,6 +232,7 @@ function BlurInput({
 function AddPlayer({ here }: { here: boolean }) {
   const [open, setOpen] = useState(false);
   const [checkIn, setCheckIn] = useState(false);
+  const [junior, setJunior] = useState(false);
   return (
     <>
       <button type="button" className="btn primary" onClick={() => setOpen(true)}>
@@ -240,18 +248,24 @@ function AddPlayer({ here }: { here: boolean }) {
             onCancel={() => setOpen(false)}
             onSubmit={(player) =>
               attempt(async () => {
-                await api.addPlayer(player, here && checkIn);
+                await api.addPlayer({ ...player, junior }, here && checkIn);
                 notify(`Added ${player.name.trim()}${here && checkIn ? ' and checked them in' : ''}`, 'good');
                 setOpen(false);
               }).then(() => undefined)
             }
             extra={
-              here && (
+              <>
                 <label className="check-label">
-                  <input type="checkbox" className="check" checked={checkIn} onChange={(e) => setCheckIn(e.target.checked)} />
-                  Check them in for tonight too
+                  <input type="checkbox" className="check" checked={junior} onChange={(e) => setJunior(e.target.checked)} />
+                  Junior: plays at junior sessions
                 </label>
-              )
+                {here && (
+                  <label className="check-label">
+                    <input type="checkbox" className="check" checked={checkIn} onChange={(e) => setCheckIn(e.target.checked)} />
+                    Check them in for today too
+                  </label>
+                )}
+              </>
             }
           />
         </Modal>

@@ -84,7 +84,7 @@ describe('check-in', () => {
 
   it('ends a session left open from an earlier day', () => {
     const { repo } = setup();
-    repo.startSession('2026-12-01', '2026-12-01T05:00:00.000Z');
+    repo.startSession('2026-12-01', '2026-12-01T05:00:00.000Z', 'scheduled-play');
     const club = new ClubService(repo);
     expect(club.getState().session).toBeNull();
   });
@@ -512,5 +512,205 @@ describe('a player at a glance', () => {
     expect(profile.usualCompany).toBeGreaterThan(0);
     expect(profile.partners.reduce((n, p) => n + p.times, 0)).toBe(2);
     expect(profile.comments.map((c) => c.comment)).toEqual(['Lovely games']);
+  });
+});
+
+describe('kinds of session', () => {
+  /** Juniors, on now: today, from an hour ago to two hours from now. */
+  function juniorsNow(club: ClubService) {
+    const now = new Date();
+    const hh = (h: number) => `${String(Math.min(23, Math.max(0, h))).padStart(2, '0')}:00`;
+    return club.addSessionType({
+      name: 'Juniors',
+      roundMinutes: 15,
+      who: 'juniors',
+      courts: ['court-5', 'court-6'],
+      times: [{ day: now.getDay(), from: hh(now.getHours() - 1), to: hh(now.getHours() + 2) }],
+    });
+  }
+
+  it('starts with Scheduled Play, and files earlier sessions under it', () => {
+    const repo = new ClubRepo(openDatabase(':memory:'));
+    repo.db.prepare(`INSERT INTO sessions (id, date, started_at, ended_at) VALUES ('old', '2026-11-03', '2026-11-03T20:00:00Z', '2026-11-03T22:00:00Z')`).run();
+    const club = new ClubService(repo);
+    const state = club.getState();
+    expect(state.sessionTypes.map((t) => [t.name, t.who, t.roundMinutes])).toEqual([['Scheduled Play', 'adults', 20]]);
+    expect(state.sessionType.id).toBe('scheduled-play');
+    expect(repo.db.prepare(`SELECT type_id FROM sessions WHERE id = 'old'`).get()).toEqual({ type_id: 'scheduled-play' });
+  });
+
+  it("picks the session whose usual time it is, with its courts and round length", () => {
+    const { club } = setup();
+    const juniors = juniorsNow(club);
+    expect(club.getState().sessionType.id).toBe(juniors.id);
+    const kid = club.addPlayer({ name: 'Kid One', selfRating: 'C', junior: true }, true);
+    const state = club.getState();
+    expect(kid.junior).toBe(true);
+    expect(state.session?.typeId).toBe(juniors.id);
+    expect(state.roundMinutes).toBe(15);
+    expect(state.courts.filter((c) => c.available).map((c) => c.id)).toEqual(['court-5', 'court-6']);
+
+    addPlayers(club, 3);
+    club.makeDraft(false);
+    club.publish();
+    club.startRound();
+    const round = club.getState().current!;
+    expect(Date.parse(round.endsAt!) - Date.parse(round.startedAt!)).toBe(15 * 60_000);
+  });
+
+  it('uses the default when no usual time fits, and opens every court again', () => {
+    const { club } = setup();
+    const other = club.addSessionType({ name: 'Twilight', roundMinutes: 20, who: 'everyone', courts: [], times: [{ day: (new Date().getDay() + 3) % 7, from: '17:30', to: '19:30' }] });
+    club.setCourtAvailable('court-2', false);
+    addPlayers(club, 1);
+    const state = club.getState();
+    expect(state.sessionType.id).toBe('scheduled-play');
+    expect(state.sessionType.id).not.toBe(other.id);
+    expect(state.courts.every((c) => c.available)).toBe(true);
+  });
+
+  it("lets the organiser change today's session; courts follow it until the first round", () => {
+    const { club } = setup();
+    const juniors = club.addSessionType({ name: 'Juniors', roundMinutes: 15, who: 'juniors', courts: ['court-6'], times: [] });
+    const players = addPlayers(club, 4);
+    club.setSessionType(juniors.id);
+    expect(club.getState().session?.typeId).toBe(juniors.id);
+    expect(club.getState().courts.filter((c) => c.available).map((c) => c.id)).toEqual(['court-6']);
+
+    club.makeDraft(false);
+    club.publish();
+    club.setSessionType('scheduled-play');
+    expect(club.getState().roundMinutes).toBe(20);
+    expect(club.getState().courts.filter((c) => c.available).map((c) => c.id)).toEqual(['court-6']);
+    expect(players).toHaveLength(4);
+  });
+
+  it('remembers a session chosen before anyone checks in, for that session only', () => {
+    const { club } = setup();
+    const juniors = club.addSessionType({ name: 'Juniors', roundMinutes: 15, who: 'juniors', courts: [], times: [] });
+    club.setSessionType(juniors.id);
+    expect(club.getState().session).toBeNull();
+    expect(club.getState().sessionType.id).toBe(juniors.id);
+    const [p] = addPlayers(club, 1);
+    expect(club.getState().session?.typeId).toBe(juniors.id);
+    club.endSession();
+    club.checkIn(p!.id);
+    expect(club.getState().session?.typeId).toBe('scheduled-play');
+  });
+
+  it('refuses a session it could not run, and keeps at least one', () => {
+    const { club } = setup();
+    const base = { name: 'Juniors', roundMinutes: 15, who: 'juniors' as const, courts: [], times: [] };
+    expect(() => club.addSessionType({ ...base, name: ' ' })).toThrow('name');
+    expect(() => club.addSessionType({ ...base, name: 'scheduled play' })).toThrow('already');
+    expect(() => club.addSessionType({ ...base, roundMinutes: 0 })).toThrow('1 to 120');
+    expect(() => club.addSessionType({ ...base, courts: ['court-9'] })).toThrow('court');
+    expect(() => club.addSessionType({ ...base, times: [{ day: 6, from: '11:00', to: '9:00' }] })).toThrow('finish after');
+    expect(() => club.removeSessionType('scheduled-play')).toThrow('at least one');
+
+    const juniors = club.addSessionType(base);
+    club.makeDefaultSessionType(juniors.id);
+    expect(club.getState().sessionTypes[0]!.id).toBe(juniors.id);
+    club.removeSessionType('scheduled-play');
+    expect(club.getState().sessionTypes.map((t) => t.name)).toEqual(['Juniors']);
+  });
+});
+
+describe('feedback at any time', () => {
+  it('keeps what a player tells the organisers, and the assistant reads it like a check-out comment', async () => {
+    const { club } = setup();
+    const [ann] = addPlayers(club, 1, false);
+    club.leaveComment(ann!.id, '  No singles for me this month  ');
+    expect(club.getState().comments).toEqual([{ playerId: ann!.id, date: '2026-12-08', feedback: null, comment: 'No singles for me this month' }]);
+    expect(() => club.leaveComment(ann!.id, '   ')).toThrow('Write something');
+
+    const read = vi.fn(async () => ({ singles: false, gameStyle: 'social' as const }));
+    expect(await club.readComments(read)).toBe(1);
+    expect(club.getState().suggestions[0]).toMatchObject({ kind: 'preferences', changes: { gameStyle: 'social' } });
+    expect(await club.readComments(read)).toBe(0);
+  });
+});
+
+describe('attendance report', () => {
+  /** Tuesday mornings from 6 October 2026. */
+  const tuesday = (week: number) => new Date(2026, 9, 6 + 7 * week, 10, 0);
+  const date = (week: number) => {
+    const d = tuesday(week);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+
+  it('counts sessions, players and new players, and finds regulars who stopped coming', () => {
+    const { club } = setup();
+    vi.setSystemTime(tuesday(0));
+    const [a, b, c, d, e, f] = ['Ann', 'Ben', 'Cat', 'Dan', 'Eve', 'Fay'].map((name) => club.addPlayer({ name, selfRating: 'B' }, false));
+    for (let week = 0; week < 8; week++) {
+      vi.setSystemTime(tuesday(week));
+      const coming = [a, b, c];
+      if (week < 5) coming.push(d);
+      if (week === 7) coming.push(e);
+      if (week === 0) coming.push(f);
+      for (const p of coming) club.checkIn(p!.id);
+      club.endSession();
+    }
+
+    const report = club.attendanceReport(date(0), date(7));
+    expect(report.sessions.map((s) => [s.players, s.newPlayers])).toEqual([
+      [5, 5],
+      [4, 0],
+      [4, 0],
+      [4, 0],
+      [4, 0],
+      [3, 0],
+      [3, 0],
+      [4, 1],
+    ]);
+    expect(report.players.map((p) => [p.playerId, p.visits])).toEqual([
+      [a!.id, 8],
+      [b!.id, 8],
+      [c!.id, 8],
+      [d!.id, 5],
+      [e!.id, 1],
+      [f!.id, 1],
+    ]);
+    expect(report.missing).toEqual([{ playerId: d!.id, visits: 5, firstSeen: date(0), lastSeen: date(4) }]);
+
+    // A shorter period: only the last four weeks, so only Eve is new; Dan is still missed.
+    const recent = club.attendanceReport(date(4), date(7));
+    expect(recent.sessions).toHaveLength(4);
+    expect(recent.sessions.reduce((n, s) => n + s.newPlayers, 0)).toBe(1);
+    expect(recent.missing.map((p) => p.playerId)).toEqual([d!.id]);
+    expect(() => club.attendanceReport(date(7), date(0))).toThrow('before the end');
+
+    // Dan turns up again: while that session is still going he is no longer missed.
+    vi.setSystemTime(tuesday(8));
+    club.checkIn(d!.id);
+    expect(club.attendanceReport(date(1), date(8)).missing).toEqual([]);
+  });
+
+  it('saves the report as a spreadsheet', () => {
+    const { club } = setup();
+    vi.setSystemTime(tuesday(0));
+    const tricky = club.addPlayer({ name: '=Smith, Jo', selfRating: 'A' }, true);
+    club.checkOut(tricky.id, 'too-easy');
+    club.endSession();
+    const players = club.attendanceCsv('players', date(0), date(0));
+    expect(players).toBe(`Player,Junior,Grade,Sessions,Out of,First came,Last came\r\n"'=Smith, Jo",,A2,1,1,${date(0)},${date(0)}\r\n`);
+    const checkIns = club.attendanceCsv('check-ins', date(0), date(0)).split('\r\n');
+    expect(checkIns[0]).toBe('Date,Day,Session,Player,Checked in,Checked out,Their games');
+    expect(checkIns[1]).toBe(`${date(0)},Tuesday,Scheduled Play,"'=Smith, Jo",10:00,10:00,Too easy`);
+  });
+});
+
+describe('screens', () => {
+  it('shows each board on one screen at a time, and remembers the outdoor style', () => {
+    const { club } = setup();
+    club.setScreenUse('1', 'inside');
+    club.setScreenUse('2', 'inside');
+    expect(club.screenUses()).toEqual({ '1': null, '2': 'inside' });
+    club.setScreenUse('1', 'outdoor');
+    expect(club.screenUses()).toEqual({ '1': 'outdoor', '2': 'inside' });
+    expect(club.getState().outdoorStyle).toBe('light');
+    club.setOutdoorStyle('dark');
+    expect(club.getState().outdoorStyle).toBe('dark');
   });
 });

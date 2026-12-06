@@ -1,11 +1,17 @@
-import { useState, type FormEvent } from 'react';
-import type { AiStatus, ClubState } from '../../../shared/types';
+import { useEffect, useState, type FormEvent } from 'react';
+import type { AiStatus, BoardKind, ClubState, ScreenInfo, SessionFor, SessionTime, SessionType } from '../../../shared/types';
 import { api, useClubLogo } from '../api';
 import { attempt, notify } from '../components/toast';
 
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const WHO: { who: SessionFor; label: string }[] = [
+  { who: 'everyone', label: 'Everyone' },
+  { who: 'adults', label: 'Adults only' },
+  { who: 'juniors', label: 'Juniors only' },
+];
+
 export function Settings({ state }: { state: ClubState }) {
   const [clubName, setClubName] = useState(state.clubName);
-  const [minutes, setMinutes] = useState(String(state.roundMinutes));
   const [currentPin, setCurrentPin] = useState('');
   const [pin, setPin] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -96,35 +102,18 @@ export function Settings({ state }: { state: ClubState }) {
         </div>
       </div>
 
-      <AiCard ai={state.ai} />
+      <SessionsCard state={state} />
 
-      <div className="card">
-        <h2>Round length</h2>
-        <p>The timer starts when you press Start the timer, once players are on court. The bell rings on the board when it runs out.</p>
-        <form
-          className="inline"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void attempt(async () => {
-              await api.setRoundMinutes(Number(minutes));
-              notify('Saved', 'good');
-            });
-          }}
-        >
-          <input className="input" type="number" min={1} max={120} style={{ width: 100 }} value={minutes} onChange={(e) => setMinutes(e.target.value)} />
-          <span>minutes</span>
-          <button type="submit" className="btn" disabled={Number(minutes) === state.roundMinutes}>
-            Save
-          </button>
-        </form>
-      </div>
+      <ScreensCard state={state} />
+
+      <AiCard ai={state.ai} />
 
       <div className="card">
         <h2>Organiser PIN</h2>
         <p>
           {state.organiserPinSet
             ? 'The Organiser, Players and Settings screens need this PIN. They lock again after 10 minutes without use.'
-            : 'No PIN yet, so anyone at the desk can open the organiser screens. Set one before club night.'}
+            : 'No PIN yet, so anyone at the desk can open the organiser screens. Set one before the next session.'}
         </p>
         <form onSubmit={savePin}>
           {state.organiserPinSet && (
@@ -234,6 +223,224 @@ function AiCard({ ai }: { ai: AiStatus }) {
           <div className="muted">Answered in {trial.seconds.toFixed(1)} seconds.</div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** The kinds of session the club runs: who they're for, round length, courts and usual times. */
+function SessionsCard({ state }: { state: ClubState }) {
+  const [name, setName] = useState('');
+  const add = async (e: FormEvent) => {
+    e.preventDefault();
+    await attempt(async () => {
+      const juniors = /junior/i.test(name);
+      await api.addSessionType({ name, roundMinutes: state.sessionTypes[0]?.roundMinutes ?? 20, who: juniors ? 'juniors' : 'everyone', courts: [], times: [] });
+      notify(`Added ${name.trim()}. Set its usual times so AceDraw picks it by itself.`, 'good');
+      setName('');
+    });
+  };
+  return (
+    <div className="card sessions-card">
+      <h2>Sessions</h2>
+      <p>
+        When the first player checks in, AceDraw picks the kind of session from the day and time. When no usual time fits, it uses the default. You can
+        change today's on the Organiser screen. The timer starts when you press Start the timer, once players are on court.
+      </p>
+      {state.sessionTypes.map((type, i) => (
+        <SessionTypeEditor key={type.id} type={type} state={state} isDefault={i === 0} />
+      ))}
+      <form className="inline add-session" onSubmit={(e) => void add(e)}>
+        <input className="input" placeholder="A new kind of session, e.g. Juniors" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />
+        <button type="submit" className="btn" disabled={!name.trim()}>
+          Add
+        </button>
+      </form>
+    </div>
+  );
+}
+
+function SessionTypeEditor({ type, state, isDefault }: { type: SessionType; state: ClubState; isDefault: boolean }) {
+  const [draft, setDraft] = useState(type);
+  const [newTime, setNewTime] = useState<SessionTime>({ day: 6, from: '09:00', to: '11:00' });
+  useEffect(() => setDraft(type), [type]);
+  const changed = JSON.stringify(draft) !== JSON.stringify(type);
+  const set = (changes: Partial<SessionType>) => setDraft({ ...draft, ...changes });
+  const toggleCourt = (id: string) => set({ courts: draft.courts.includes(id) ? draft.courts.filter((c) => c !== id) : [...draft.courts, id] });
+  const save = () =>
+    attempt(async () => {
+      const { id, ...changes } = draft;
+      await api.updateSessionType(id, changes);
+      notify(`Saved ${draft.name.trim()}`, 'good');
+    });
+
+  return (
+    <div className="session-type">
+      <div className="session-type-head">
+        <input className="input name" value={draft.name} maxLength={40} aria-label="Name" onChange={(e) => set({ name: e.target.value })} />
+        {isDefault ? (
+          <span className="badge">Default</span>
+        ) : (
+          <>
+            <button type="button" className="btn small ghost" onClick={() => void attempt(() => api.makeDefaultSessionType(type.id))}>
+              Make default
+            </button>
+            <button type="button" className="btn small ghost danger" onClick={() => void attempt(() => api.removeSessionType(type.id))}>
+              Remove
+            </button>
+          </>
+        )}
+      </div>
+      <div className="session-type-row">
+        <span className="label">For</span>
+        <div className="toggle-row">
+          {WHO.map((w) => (
+            <button key={w.who} type="button" className={`toggle ${draft.who === w.who ? 'on' : ''}`} onClick={() => set({ who: w.who })}>
+              {w.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="session-type-row">
+        <span className="label">Rounds</span>
+        <input
+          className="input minutes"
+          type="number"
+          min={1}
+          max={120}
+          value={draft.roundMinutes}
+          onChange={(e) => set({ roundMinutes: Number(e.target.value) })}
+        />
+        <span>minutes</span>
+      </div>
+      <div className="session-type-row">
+        <span className="label">Courts</span>
+        <div className="toggle-row">
+          {state.courts.map((c) => (
+            <button key={c.id} type="button" className={`toggle ${draft.courts.includes(c.id) ? 'on' : ''}`} onClick={() => toggleCourt(c.id)}>
+              {c.name}
+            </button>
+          ))}
+        </div>
+        <span className="hint">{draft.courts.length === 0 ? 'None chosen: every court' : ''}</span>
+      </div>
+      <div className="session-type-row times">
+        <span className="label">Usual times</span>
+        <div className="time-list">
+          {draft.times.length === 0 && <span className="hint">{isDefault ? 'Any time no other session fits' : 'None yet'}</span>}
+          {draft.times.map((t, i) => (
+            <span key={i} className="time-chip">
+              {DAYS[t.day]} {t.from} to {t.to}
+              <button type="button" aria-label="Remove this time" onClick={() => set({ times: draft.times.filter((_, j) => j !== i) })}>
+                ×
+              </button>
+            </span>
+          ))}
+          <span className="time-add">
+            <select className="input" value={newTime.day} aria-label="Day" onChange={(e) => setNewTime({ ...newTime, day: Number(e.target.value) })}>
+              {DAYS.map((d, i) => (
+                <option key={d} value={i}>
+                  {d}
+                </option>
+              ))}
+            </select>
+            <input className="input" type="time" aria-label="From" value={newTime.from} onChange={(e) => setNewTime({ ...newTime, from: e.target.value })} />
+            <span>to</span>
+            <input className="input" type="time" aria-label="To" value={newTime.to} onChange={(e) => setNewTime({ ...newTime, to: e.target.value })} />
+            <button type="button" className="btn small" onClick={() => set({ times: [...draft.times, newTime] })}>
+              Add time
+            </button>
+          </span>
+        </div>
+      </div>
+      {changed && (
+        <div className="inline">
+          <button type="button" className="btn primary" onClick={() => void save()}>
+            Save {draft.name.trim() || 'this session'}
+          </button>
+          <button type="button" className="btn ghost" onClick={() => setDraft(type)}>
+            Undo changes
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const BOARD_CHOICES: { shows: BoardKind | null; label: string }[] = [
+  { shows: 'inside', label: 'Inside board' },
+  { shows: 'outdoor', label: 'Outdoor board' },
+  { shows: null, label: 'Nothing' },
+];
+
+/** Which screen shows which board, and how the outdoor board looks. */
+function ScreensCard({ state }: { state: ClubState }) {
+  const [screens, setScreens] = useState<ScreenInfo[] | null>(null);
+  const look = () => void api.listScreens().then(setScreens);
+  useEffect(() => {
+    look();
+    // Screens get plugged in while this is open.
+    const timer = setInterval(look, 5000);
+    return () => clearInterval(timer);
+  }, []);
+  const extra = screens?.filter((s) => !s.main) ?? [];
+
+  const openOutdoor = async () => {
+    const onItsScreen = await attempt(() => api.showOutdoorBoard());
+    if (onItsScreen === false) notify('The outdoor board opened in a window. Press F11 in it for full screen.');
+  };
+
+  return (
+    <div className="card screens-card">
+      <h2>Screens</h2>
+      <p>
+        The inside board is for the clubhouse TV. The outdoor board shows the same draw with first names in much bigger type, for a big screen by the
+        courts. It connects by cable: the clubhouse has no Wi-Fi.
+      </p>
+      {screens && (
+        <ul className="screen-list">
+          {screens.map((s) => (
+            <li key={s.id}>
+              <span className="screen-name">
+                {s.main ? "This PC's own screen" : s.label}
+                <small>
+                  {s.width} × {s.height}
+                </small>
+              </span>
+              {s.main ? (
+                <span className="hint">AceDraw's main window</span>
+              ) : (
+                <div className="toggle-row">
+                  {BOARD_CHOICES.map((c) => (
+                    <button
+                      key={c.label}
+                      type="button"
+                      className={`toggle ${s.shows === c.shows ? 'on' : ''}`}
+                      onClick={() => void attempt(() => api.setScreenUse(s.id, c.shows)).then(look)}
+                    >
+                      {c.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {screens && extra.length === 0 && <p className="hint">Only this PC's screen is plugged in. Plug in the TV or the big screen and it shows up here.</p>}
+      <div className="session-type-row">
+        <span className="label">Outdoor board</span>
+        <div className="toggle-row">
+          <button type="button" className={`toggle ${state.outdoorStyle === 'light' ? 'on' : ''}`} onClick={() => void attempt(() => api.setOutdoorStyle('light'))}>
+            Light, for sunshine
+          </button>
+          <button type="button" className={`toggle ${state.outdoorStyle === 'dark' ? 'on' : ''}`} onClick={() => void attempt(() => api.setOutdoorStyle('dark'))}>
+            Dark, for shade or dusk
+          </button>
+        </div>
+        <button type="button" className="btn small" onClick={() => void openOutdoor()}>
+          Open the outdoor board
+        </button>
+      </div>
     </div>
   );
 }

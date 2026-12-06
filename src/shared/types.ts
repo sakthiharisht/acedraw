@@ -69,6 +69,8 @@ export interface StoredPlayer extends Player {
   provisional: boolean;
   wtnDoubles: number | null;
   notes: string;
+  /** Plays at junior sessions; left off the list at adults-only sessions. */
+  junior: boolean;
   active: boolean;
   createdAt: string;
 }
@@ -83,9 +85,10 @@ export interface NewPlayer {
   preferences?: Partial<PlayerPreferences>;
   wtnDoubles?: number | null;
   notes?: string;
+  junior?: boolean;
 }
 
-export type PlayerChanges = Partial<Pick<StoredPlayer, 'name' | 'level' | 'provisional' | 'wtnDoubles' | 'notes' | 'active'>> & {
+export type PlayerChanges = Partial<Pick<StoredPlayer, 'name' | 'level' | 'provisional' | 'wtnDoubles' | 'notes' | 'junior' | 'active'>> & {
   /** null clears it. */
   gender?: Player['gender'] | null;
   preferences?: Partial<PlayerPreferences>;
@@ -104,7 +107,32 @@ export interface Session {
   date: string;
   startedAt: string;
   endedAt: string | null;
+  typeId: string;
 }
+
+/** Who a kind of session is for. The check-in list shows only them. */
+export type SessionFor = 'everyone' | 'adults' | 'juniors';
+
+/** When a kind of session usually runs: a weekday (0 is Sunday) and local times, "HH:MM". */
+export interface SessionTime {
+  day: number;
+  from: string;
+  to: string;
+}
+
+/** A kind of session the club runs, such as Scheduled Play or Juniors. */
+export interface SessionType {
+  id: string;
+  name: string;
+  roundMinutes: number;
+  who: SessionFor;
+  /** The courts it uses when it starts; empty means every court. */
+  courts: CourtId[];
+  /** When it usually runs, so AceDraw can pick it when the first player checks in. */
+  times: SessionTime[];
+}
+
+export type SessionTypeChanges = Partial<Omit<SessionType, 'id'>>;
 
 export interface PublishedCourt {
   courtId: CourtId;
@@ -181,14 +209,65 @@ export interface PlayerProfile {
   comments: PlayerComment[];
 }
 
-/** Something a player said when they checked out. */
+/** Something a player told the organisers, when they checked out or on the feedback screen. */
 export interface PlayerComment {
   playerId: PlayerId;
-  /** The session's date, YYYY-MM-DD. */
+  /** The day they said it, YYYY-MM-DD. */
   date: string;
+  /** How their games felt, when they said it at check-out. */
   feedback: Feedback | null;
   comment: string;
 }
+
+/** Who came, and how often, over a stretch of time. */
+export interface AttendanceReport {
+  /** The first and last days covered, YYYY-MM-DD. */
+  from: string;
+  to: string;
+  /** Only sessions of this type, or every session when null. */
+  typeId: string | null;
+  /** Finished sessions that somebody came to, oldest first. */
+  sessions: ReportSession[];
+  /** Everyone who came, most visits first. */
+  players: ReportPlayer[];
+  /** Regulars who have stopped coming: 3 or more visits in the 8 weeks before the last 3 weeks, and none since. */
+  missing: ReportPlayer[];
+}
+
+export interface ReportSession {
+  id: string;
+  date: string;
+  typeId: string;
+  players: number;
+  /** Players whose first ever session this was. */
+  newPlayers: number;
+}
+
+export interface ReportPlayer {
+  playerId: PlayerId;
+  /** Sessions they came to in the period (for missing players: before they stopped). */
+  visits: number;
+  /** Their first and most recent sessions ever, YYYY-MM-DD. */
+  firstSeen: string;
+  lastSeen: string;
+}
+
+/** A screen plugged into this PC, and what AceDraw shows on it. */
+export interface ScreenInfo {
+  id: string;
+  label: string;
+  width: number;
+  height: number;
+  /** The PC's own screen, where the main AceDraw window lives. */
+  main: boolean;
+  shows: BoardKind | null;
+}
+
+/** The board inside the clubhouse, or the big screen outside by the courts. */
+export type BoardKind = 'inside' | 'outdoor';
+
+/** Light reads best in sunshine; dark under cover or at dusk. */
+export type OutdoorStyle = 'light' | 'dark';
 
 export interface ClubState {
   clubName: string;
@@ -202,15 +281,20 @@ export interface ClubState {
   /** The round on court now, or the last one if the bell has rung. */
   current: PublishedRound | null;
   draft: Draft | null;
+  /** The open session's kind, or the kind the next session would be if someone checked in now. */
+  sessionType: SessionType;
+  sessionTypes: SessionType[];
+  /** The round length for this kind of session. */
   roundMinutes: number;
   organiserPinSet: boolean;
   /** Waiting for an organiser, oldest first. */
   suggestions: Suggestion[];
   /** Standing rules and today's. */
   rules: DrawRule[];
-  /** Check-out comments from the last two weeks, newest first. */
+  /** What players told the organisers in the last two weeks, newest first. */
   comments: PlayerComment[];
   ai: AiStatus;
+  outdoorStyle: OutdoorStyle;
 }
 
 /** Mid-grade for each self-rating: A2, B2, C2. */

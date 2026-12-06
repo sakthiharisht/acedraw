@@ -25,6 +25,7 @@ export function CheckIn({ state }: { state: ClubState }) {
   const [query, setQuery] = useState('');
   const [leaving, setLeaving] = useState<StoredPlayer | null>(null);
   const [adding, setAdding] = useState(false);
+  const [telling, setTelling] = useState(false);
   const [justIn, setJustIn] = useState<PlayerId | null>(null);
   const [jumpTo, setJumpTo] = useState<string | null>(null);
   const [atLetter, setAtLetter] = useState<string | null>(null);
@@ -32,7 +33,12 @@ export function CheckIn({ state }: { state: ClubState }) {
   const search = useRef<HTMLInputElement>(null);
 
   const present = useMemo(() => new Set(state.present), [state.present]);
-  const active = useMemo(() => state.players.filter((p) => p.active).sort(byName), [state.players]);
+  // Only the people this session is for: juniors at junior sessions, adults at adults' sessions.
+  const who = state.sessionType.who;
+  const active = useMemo(
+    () => state.players.filter((p) => p.active && (who === 'everyone' || (who === 'juniors') === p.junior)).sort(byName),
+    [state.players, who],
+  );
   const byId = useMemo(() => new Map(state.players.map((p) => [p.id, p])), [state.players]);
   const usedLetters = useMemo(() => new Set(active.map((p) => fileUnder(p.name))), [active]);
 
@@ -125,6 +131,9 @@ export function CheckIn({ state }: { state: ClubState }) {
       <section className="checkin-main">
         <div className="checkin-head">
           <h1>Tap your name to check in</h1>
+          <button type="button" className="btn ghost" onClick={() => setTelling(true)}>
+            Tell the organisers something
+          </button>
           <button type="button" className="btn primary" onClick={() => setAdding(true)}>
             New here? Add yourself
           </button>
@@ -202,7 +211,7 @@ export function CheckIn({ state }: { state: ClubState }) {
           <div className="prompt">
             {searching ? <div>No one called “{query.trim()}” yet.</div> : <div>No one on the club list yet.</div>}
             <button type="button" className="btn big primary" onClick={() => setAdding(true)}>
-              New to club night? Add yourself
+              New here? Add yourself
             </button>
           </div>
         )}
@@ -211,7 +220,7 @@ export function CheckIn({ state }: { state: ClubState }) {
       <aside className="side">
         <RoundCard state={state} />
         <div className="card" style={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1 }}>
-          <h2 className="section-title">Here tonight · {state.present.length}</h2>
+          <h2 className="section-title">Here today · {state.present.length}</h2>
           {state.present.length === 0 ? (
             <div className="muted">Nobody yet. Be the first!</div>
           ) : (
@@ -232,8 +241,15 @@ export function CheckIn({ state }: { state: ClubState }) {
       </aside>
 
       {leaving && <LeaveDialog player={leaving} onClose={() => setLeaving(null)} />}
+      {telling && <TellUs players={state.players.filter((p) => p.active).sort(byName)} onClose={() => setTelling(false)} />}
       {adding && (
-        <AddYourself initialName={query.trim()} aiReady={state.ai.state === 'ready'} onClose={() => setAdding(false)} onAdded={() => setQuery('')} />
+        <AddYourself
+          initialName={query.trim()}
+          aiReady={state.ai.state === 'ready'}
+          junior={who === 'juniors'}
+          onClose={() => setAdding(false)}
+          onAdded={() => setQuery('')}
+        />
       )}
     </div>
   );
@@ -244,7 +260,7 @@ function RoundCard({ state }: { state: ClubState }) {
   const round = state.current;
   return (
     <div className="card status-card">
-      <h2 className="section-title">{round ? `Round ${round.number}` : 'Club night'}</h2>
+      <h2 className="section-title">{round ? `Round ${round.number}` : state.sessionType.name}</h2>
       {!round && <div>The first round will be drawn soon.</div>}
       {round && !round.endedAt && !round.endsAt && <div>The draw is on the board. Head to your court; the timer starts once everyone is on.</div>}
       {round && !round.endedAt && round.endsAt && (
@@ -270,7 +286,7 @@ function LeaveDialog({ player, onClose }: { player: StoredPlayer; onClose: () =>
   return (
     <Modal onClose={onClose}>
       <h2>Heading off, {firstName(player)}?</h2>
-      <p>How were your games tonight? It helps us draw better matches next time.</p>
+      <p>How were your games today? It helps us draw better matches next time.</p>
       <div className="choices">
         <button type="button" className="choice" onClick={() => void leave('too-easy')}>
           Too easy
@@ -304,14 +320,73 @@ function LeaveDialog({ player, onClose }: { player: StoredPlayer; onClose: () =>
   );
 }
 
+/** The feedback screen: anyone on the list can tell the organisers something, at any time. */
+function TellUs({ players, onClose }: { players: StoredPlayer[]; onClose: () => void }) {
+  const [query, setQuery] = useState('');
+  const [who, setWho] = useState<StoredPlayer | null>(null);
+  const [words, setWords] = useState('');
+  const matches = query.trim() ? players.filter((p) => nameMatches(p.name, query)).slice(0, 8) : [];
+
+  const send = () =>
+    attempt(async () => {
+      await api.leaveComment(who!.id, words);
+      notify(`Thanks, ${firstName(who!)}. The organisers will see that.`, 'good');
+      onClose();
+    });
+
+  return (
+    <Modal onClose={onClose}>
+      <h2>Tell the organisers something</h2>
+      {!who ? (
+        <>
+          <p>Something about your games, who you'd like to play with, or anything else. First, who are you?</p>
+          <input className="input large" autoFocus placeholder="Type your name…" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <div className="tell-names">
+            {matches.map((p) => (
+              <button key={p.id} type="button" className="result" onClick={() => setWho(p)}>
+                <span className="name">{p.name}</span>
+              </button>
+            ))}
+            {query.trim() && matches.length === 0 && <div className="muted">No one called “{query.trim()}” on the list.</div>}
+          </div>
+          <div className="dialog-actions">
+            <button type="button" className="btn ghost" onClick={onClose}>
+              Cancel
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p>
+            Hi {firstName(who)}. Write it in your own words, like "No singles for me this month" or "I'd love more hard-fought games". The organisers
+            read every one.
+          </p>
+          <textarea className="input" rows={4} autoFocus maxLength={500} value={words} onChange={(e) => setWords(e.target.value)} />
+          <div className="dialog-actions">
+            <button type="button" className="btn ghost" onClick={() => setWho(null)}>
+              That's not me
+            </button>
+            <button type="button" className="btn primary" disabled={words.trim().length < 2} onClick={() => void send()}>
+              Send to the organisers
+            </button>
+          </div>
+        </>
+      )}
+    </Modal>
+  );
+}
+
 function AddYourself({
   initialName,
   aiReady,
+  junior,
   onClose,
   onAdded,
 }: {
   initialName: string;
   aiReady: boolean;
+  /** Someone adding themselves at a junior session is a junior. */
+  junior: boolean;
   onClose: () => void;
   onAdded: () => void;
 }) {
@@ -363,7 +438,7 @@ function AddYourself({
         onCancel={onClose}
         onSubmit={(player) =>
           attempt(async () => {
-            await api.addPlayer(player, true);
+            await api.addPlayer({ ...player, junior }, true);
             notify(`Welcome to the club, ${player.name.trim().split(/\s+/)[0]}! You're checked in.`, 'good');
             onAdded();
             onClose();

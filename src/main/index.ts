@@ -1,11 +1,12 @@
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, screen, shell } from 'electron';
 import { ACTION_NAMES, CHANNELS, type ActionName, type ClubActions } from '../shared/api';
+import type { BoardKind, ScreenInfo } from '../shared/types';
 import { Assistant } from './ai/assistant';
 import { commentTask, noteTask, profileTask } from './ai/tasks';
 import { backup } from './backup';
-import { runCapture } from './capture';
+import { runCapture, runSeededCapture } from './capture';
 import { ClubService } from './club';
 import { openDatabase } from './db/database';
 import { ClubRepo } from './db/repo';
@@ -36,35 +37,93 @@ app.on('second-instance', () => {
   }
 });
 
-/** A screen other than the main one, where the players' board belongs. */
-function secondScreen(): Electron.Display | undefined {
+/** What each extra screen shows, as set in Settings; read from the club's settings once it opens. */
+let screenUses: () => Record<string, BoardKind | null> = () => ({});
+
+/** The screens other than the PC's own. */
+function extraScreens(): Electron.Display[] {
   const primary = screen.getPrimaryDisplay();
-  return screen.getAllDisplays().find((d) => d.id !== primary.id);
+  return screen.getAllDisplays().filter((d) => d.id !== primary.id);
 }
 
-/** Puts the board full screen on the second screen, if there is one. */
-function placeBoard(win: BrowserWindow): boolean {
-  const external = secondScreen();
-  if (!external) return false;
+/**
+ * The board a screen shows. Screens nobody has set up show the boards in
+ * turn: the first the inside board, the next the outdoor board, unless
+ * another screen was set to show it.
+ */
+function boardOn(display: Electron.Display): BoardKind | null {
+  const extras = extraScreens();
+  const uses = screenUses();
+  const set = uses[String(display.id)];
+  if (set !== undefined) return set;
+  const taken = new Set(extras.map((d) => uses[String(d.id)]).filter((u) => u));
+  const free = (['inside', 'outdoor'] as const).filter((k) => !taken.has(k));
+  const unset = extras.filter((d) => uses[String(d.id)] === undefined);
+  return free[unset.findIndex((d) => d.id === display.id)] ?? null;
+}
+
+function screenFor(kind: BoardKind): Electron.Display | undefined {
+  return extraScreens().find((d) => boardOn(d) === kind);
+}
+
+function listScreens(): ScreenInfo[] {
+  const primary = screen.getPrimaryDisplay();
+  return screen.getAllDisplays().map((d, i) => ({
+    id: String(d.id),
+    label: d.label || `Screen ${i + 1}`,
+    width: Math.round(d.size.width * d.scaleFactor),
+    height: Math.round(d.size.height * d.scaleFactor),
+    main: d.id === primary.id,
+    shows: d.id === primary.id ? null : boardOn(d),
+  }));
+}
+
+/** Puts a board full screen on its screen, if it has one. */
+function placeBoard(win: BrowserWindow, kind: BoardKind): boolean {
+  const display = screenFor(kind);
+  if (!display) return false;
   if (win.isFullScreen()) win.setFullScreen(false);
-  win.setBounds(external.workArea);
+  win.setBounds(display.workArea);
   win.setFullScreen(true);
   return true;
 }
 
-let board: BrowserWindow | null = null;
+const boards: Record<BoardKind, BrowserWindow | null> = { inside: null, outdoor: null };
 
-function createWindow(view: 'main' | 'board'): BrowserWindow {
-  const external = view === 'board' ? secondScreen() : undefined;
+/** Opens a board, or brings it back, on its screen if it has one. */
+function showBoardWindow(kind: BoardKind): BrowserWindow {
+  const win = boards[kind];
+  if (!win || win.isDestroyed()) return createWindow(kind);
+  if (win.isMinimized()) win.restore();
+  win.show();
+  placeBoard(win, kind);
+  return win;
+}
+
+/** After screens come and go or are set up again: each board to its screen, and the outdoor board opened once it has one. */
+function placeBoards(): void {
+  for (const kind of ['inside', 'outdoor'] as const) {
+    const win = boards[kind];
+    if (win && !win.isDestroyed()) {
+      if (!placeBoard(win, kind) && win.isFullScreen() && kind === 'outdoor') win.setFullScreen(false);
+    } else if (kind === 'outdoor' && screenFor('outdoor')) {
+      createWindow('outdoor');
+    }
+  }
+}
+
+function createWindow(view: 'main' | BoardKind): BrowserWindow {
+  const isBoard = view !== 'main';
+  const external = isBoard ? screenFor(view) : undefined;
 
   const win = new BrowserWindow({
-    title: view === 'board' ? 'AceDraw board' : 'AceDraw',
-    width: view === 'board' ? 1280 : 1366,
-    height: view === 'board' ? 720 : 860,
-    minWidth: view === 'board' ? 640 : 1024,
-    minHeight: view === 'board' ? 360 : 640,
+    title: view === 'inside' ? 'AceDraw board' : view === 'outdoor' ? 'AceDraw outdoor board' : 'AceDraw',
+    width: isBoard ? 1280 : 1366,
+    height: isBoard ? 720 : 860,
+    minWidth: isBoard ? 640 : 1024,
+    minHeight: isBoard ? 360 : 640,
     ...(external ? { x: external.bounds.x, y: external.bounds.y, fullscreen: true } : {}),
-    backgroundColor: view === 'board' ? '#0d1f17' : '#f6f4ef',
+    backgroundColor: view === 'inside' ? '#0d1f17' : view === 'outdoor' ? '#000000' : '#f6f4ef',
     autoHideMenuBar: true,
     show: false,
     webPreferences: {
@@ -84,7 +143,7 @@ function createWindow(view: 'main' | 'board'): BrowserWindow {
   win.once('ready-to-show', () => win.show());
   win.on('closed', () => windows.delete(win));
   windows.add(win);
-  if (view === 'board') {
+  if (isBoard) {
     // F11 switches full screen on and off; Escape leaves it.
     win.webContents.on('before-input-event', (event, input) => {
       if (input.type !== 'keyDown') return;
@@ -96,12 +155,12 @@ function createWindow(view: 'main' | 'board'): BrowserWindow {
       }
     });
     win.on('closed', () => {
-      if (board === win) board = null;
+      if (boards[view] === win) boards[view] = null;
     });
-    board = win;
+    boards[view] = win;
   }
 
-  const hash = view === 'board' ? 'board' : 'checkin';
+  const hash = view === 'inside' ? 'board' : view === 'outdoor' ? 'outdoor' : 'checkin';
   if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(`${process.env.ELECTRON_RENDERER_URL}#/${hash}`);
   else void win.loadFile(join(import.meta.dirname, '../renderer/index.html'), { hash: `/${hash}` });
   return win;
@@ -116,6 +175,7 @@ async function start(): Promise<void> {
   const repo = new ClubRepo(openDatabase(join(dataDir, 'acedraw.db')));
   backup(repo, join(dataDir, 'backups'), new Date());
   const club = new ClubService(repo);
+  screenUses = () => club.screenUses();
   const assistant = new Assistant(() => club.aiSettings());
   // After a session, and whenever the assistant becomes ready, it reads the comments it hasn't read yet.
   const readComments = () =>
@@ -134,6 +194,10 @@ async function start(): Promise<void> {
     checkIn: (id) => club.checkIn(id),
     checkOut: (id, feedback, comment) => club.checkOut(id, feedback, comment),
     undoCheckIn: (id) => club.undoCheckIn(id),
+    leaveComment: (id, comment) => {
+      club.leaveComment(id, comment);
+      void readComments();
+    },
     addPlayer: (input, checkIn) => club.addPlayer(input, checkIn),
     updatePlayer: (id, changes) => club.updatePlayer(id, changes),
     playerProfile: (id) => club.playerProfile(id),
@@ -193,17 +257,40 @@ async function start(): Promise<void> {
     clearClubLogo: () => club.clearClubLogo(),
     getClubLogo: () => club.getClubLogo(),
     showBoard: () => {
-      if (!board || board.isDestroyed()) createWindow('board');
-      else {
-        if (board.isMinimized()) board.restore();
-        board.show();
-        placeBoard(board);
-      }
-      board?.focus();
-      return secondScreen() !== undefined;
+      if (screenFor('outdoor')) showBoardWindow('outdoor');
+      showBoardWindow('inside').focus();
+      return screenFor('inside') !== undefined;
     },
+    showOutdoorBoard: () => {
+      showBoardWindow('outdoor').focus();
+      return screenFor('outdoor') !== undefined;
+    },
+    listScreens: () => listScreens(),
+    setScreenUse: (id, shows) => {
+      club.setScreenUse(id, shows);
+      placeBoards();
+    },
+    setOutdoorStyle: (style) => club.setOutdoorStyle(style),
     setTheme: (theme) => club.setTheme(theme),
-    setRoundMinutes: (minutes) => club.setRoundMinutes(minutes),
+    setSessionType: (id) => club.setSessionType(id),
+    addSessionType: (input) => club.addSessionType(input),
+    updateSessionType: (id, changes) => club.updateSessionType(id, changes),
+    removeSessionType: (id) => club.removeSessionType(id),
+    makeDefaultSessionType: (id) => club.makeDefaultSessionType(id),
+    attendanceReport: (from, to, typeId) => club.attendanceReport(from, to, typeId),
+    saveAttendance: async (kind, from, to, typeId) => {
+      const csv = club.attendanceCsv(kind, from, to, typeId);
+      const owner = BrowserWindow.getFocusedWindow() ?? main;
+      const picked = await dialog.showSaveDialog(owner, {
+        title: 'Save the attendance as a spreadsheet',
+        defaultPath: join(app.getPath('documents'), `AceDraw ${kind === 'players' ? 'player totals' : 'check-ins'} ${from} to ${to}.csv`),
+        filters: [{ name: 'Spreadsheet (CSV)', extensions: ['csv'] }],
+      });
+      if (picked.canceled || !picked.filePath) return false;
+      // The byte-order mark tells Excel the file is UTF-8, so names like Māori keep their macrons.
+      writeFileSync(picked.filePath, `\ufeff${csv}`, 'utf8');
+      return true;
+    },
     setOrganiserPin: (pin, current) => club.setOrganiserPin(pin, current),
     verifyPin: (pin) => club.verifyPin(pin),
   };
@@ -218,14 +305,18 @@ async function start(): Promise<void> {
   club.onBell(() => broadcast(CHANNELS.bell));
 
   const main = createWindow('main');
-  createWindow('board');
+  const inside = createWindow('inside');
+  if (screenFor('outdoor')) createWindow('outdoor');
   main.on('closed', () => app.quit());
-  // Plugging in the second screen later moves the board onto it.
-  screen.on('display-added', () => {
-    if (board && !board.isDestroyed()) placeBoard(board);
-  });
+  // Plugging in a screen later puts its board on it.
+  screen.on('display-added', () => placeBoards());
+  screen.on('display-removed', () => placeBoards());
 
-  if (process.env.ACEDRAW_CAPTURE_DIR) await runCapture(club, main, board!, process.env.ACEDRAW_CAPTURE_DIR, readComments);
+  if (process.env.ACEDRAW_CAPTURE_DIR) {
+    const openOutdoor = () => showBoardWindow('outdoor');
+    if (process.env.ACEDRAW_CAPTURE_SEEDED) await runSeededCapture(club, main, inside, process.env.ACEDRAW_CAPTURE_DIR, openOutdoor);
+    else await runCapture(club, main, inside, process.env.ACEDRAW_CAPTURE_DIR, readComments, openOutdoor);
+  }
 }
 
 app

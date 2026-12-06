@@ -2,7 +2,7 @@
 
 Club night check-in and doubles draw app for Avonhead Tennis Club, Christchurch. It replaces the club's 35-year-old draw program.
 
-Players check in when they arrive. AceDraw draws doubles (and singles when a court is spare) for up to 6 courts, the organiser reviews it, and the draw goes up on the board with a 20-minute round timer. Every match is remembered, so draws avoid repeat partners and opponents across weeks, keep games close, and respect each player's preferences.
+Players check in when they arrive. AceDraw draws doubles (and singles when a court is spare) for up to 6 courts, the organiser reviews it, and the draw goes up on the boards inside and by the courts, with a round timer. Every match is remembered, so draws avoid repeat partners and opponents across weeks, keep games close, and respect each player's preferences.
 
 It runs fully offline on a Windows desktop, including its AI assistant, which runs on the same PC.
 
@@ -12,21 +12,29 @@ In testing on the `alpha` branch.
 
 - Phase 1: draw engine, club database, check-in, organiser desk, players list, settings, the board and the Windows installer. Still to come: importing members from the old app.
 - Phase 2: the after-session rating review, requests for the draw, player profiles at a glance, and the AI assistant for sign-up, organiser notes and players' check-out comments.
+- Phase 3: kinds of session (such as juniors), the outdoor board, attendance reports and a way for players to tell the organisers something at any time. The clubhouse has no Wi-Fi, so there is no phone view: the outdoor screen connects by cable.
 
 ## Screens
 
-- **Check in**: everyone on the club list, A to Z. Players tap their name to check in; the letters jump down the list and typing narrows it. The screen stays where it is after a check-in (and goes back to the top after a minute without use), and the welcome message has an Undo for a wrong tap. New players add themselves with an A, B or C rating, or describe their tennis in their own words and let the AI assistant fill in the form for them to check. Leaving asks how their games were, with room for a comment.
-- **Organiser** (PIN): the next round's draw. Drag a player onto another (or tap two) to swap them, and drag a court's top bar to move the whole match to another court; warnings update as you go. Lock a court to keep it when you redraw, or press Fix to make the single best swap for a court. Publish puts the draw on the board, where it says "Head to your court"; once everyone is on court, press **Start the timer** and the countdown begins. **Requests** above the courts keep two players together as partners, keep two apart, or keep someone on one court today; type a note and the AI assistant turns it into requests for you to confirm.
+- **Check in**: everyone on the club list, A to Z. Players tap their name to check in; the letters jump down the list and typing narrows it. The screen stays where it is after a check-in (and goes back to the top after a minute without use), and the welcome message has an Undo for a wrong tap. New players add themselves with an A, B or C rating, or describe their tennis in their own words and let the AI assistant fill in the form for them to check. Leaving asks how their games were, with room for a comment. **Tell the organisers something** takes a note from any player at any time, here today or not. At a juniors-only session the list shows juniors only, and at an adults-only one, adults only.
+- **Organiser** (PIN): the next round's draw. The strip at the top shows today's kind of session, which can be changed there. Drag a player onto another (or tap two) to swap them, and drag a court's top bar to move the whole match to another court; warnings update as you go. Lock a court to keep it when you redraw, or press Fix to make the single best swap for a court. Publish puts the draw on the board, where it says "Head to your court"; once everyone is on court, press **Start the timer** and the countdown begins. **Requests** above the courts keep two players together as partners, keep two apart, or keep someone on one court today; type a note and the AI assistant turns it into requests for you to confirm.
 - **Review** (PIN): after each session, suggested grade changes with their reasons, from six weeks of check-out feedback and the organiser's changes to the draws, and preference changes the AI assistant read in players' comments (such as wanting mixed doubles). The comments themselves are listed too. Nothing changes until an organiser approves. Grades only ever come from match history, never from what a player says about their level.
-- **Players** (PIN): confirm grades (A1 to C3), preferences, WTN and notes. **Profile** shows a player at a glance from the last six weeks: how often they come and on which days, who they play with, how their games felt, grade changes and what they've said. It's all from the club's records, so nothing in it is guessed.
-- **Settings** (PIN): club name, club logo, colours, the AI assistant, round length and the organiser PIN.
+- **Players** (PIN): confirm grades (A1 to C3), preferences, WTN, notes and who is a junior. **Profile** shows a player at a glance from the last six weeks: how often they come and on which days, who they play with, how their games felt, grade changes and what they've said. It's all from the club's records, so nothing in it is guessed.
+- **Reports** (PIN): attendance for the last 4 weeks, 3 months, 12 months or ever, for one kind of session or all: players at each session, the busiest days, how often each player came, new players, and regulars not seen lately. **Save player totals** and **Save every check-in** write a spreadsheet that opens in Excel.
+- **Settings** (PIN): kinds of session, screens, club name, club logo, colours, the AI assistant and the organiser PIN.
 - **Board**: what the players see. Shows the courts, the countdown and who's sitting out, and rings the bell when time is up.
+- **Outdoor board**: the same draw for a big screen by the courts, in first names only (with a surname initial where two people share a first name) and type as large as the screen allows. Light for sunshine or dark for shade. It flashes at the end of a round but leaves the bell to the inside board.
 
-## The players' board
+## Kinds of session
 
-AceDraw opens two windows: the desk (check-in and organiser) and the board.
+Settings → Sessions lists the kinds of session the club runs, such as Scheduled Play and Juniors. Each has a name, who it's for (everyone, adults only or juniors only), its round length, its courts and its usual days and times. When the first player checks in, AceDraw picks the kind whose usual time it is (from an hour before it starts until it ends), or the default when none fits. The organiser can change it on the Organiser screen, before anyone checks in or during the session. Each new session starts with its own courts open, so a court closed for juniors on Saturday morning is open again for the afternoon.
 
-- With a TV or second monitor connected and Windows set to **Extend** (press Windows+P), the board opens full screen on it. Plugging the screen in later moves the board across.
+## The players' boards
+
+AceDraw opens the desk (check-in and organiser) and the inside board, and the outdoor board when it has a screen.
+
+- With a TV or second monitor connected and Windows set to **Extend** (press Windows+P), the inside board opens full screen on it. A third screen gets the outdoor board. Plugging a screen in later moves the boards across.
+- Settings → Screens says which board shows on which screen, and whether the outdoor board is light or dark. **Open the outdoor board** opens it in a window to try it.
 - With one screen, the board opens in its own window: find **AceDraw board** on the taskbar, or press **Show board** on the top bar.
 - **Show board** brings the board back if it was closed or hidden. **F11** switches full screen on and off; **Escape** leaves it.
 
@@ -86,7 +94,7 @@ npm run build
 ACEDRAW_DATA_DIR=./tmp-data ACEDRAW_CAPTURE_DIR=./tmp-shots npx electron .
 ```
 
-To try AceDraw with a realistic club (48 members, six weeks of past club nights drawn by the engine, and 22 people checked in tonight), fill a test database. It makes a backup first, in `backups` next to the database. Don't use it on the club's real database:
+To try AceDraw with a realistic club (48 members and 14 juniors, six weeks of past sessions drawn by the engine, including Saturday juniors, and 22 people checked in tonight), fill a test database. It makes a backup first, in `backups` next to the database. Don't use it on the club's real database:
 
 ```sh
 npm run seed -- --db ./tmp-data/acedraw.db
@@ -94,6 +102,8 @@ npm run seed -- --db ./tmp-data/acedraw.db --members 60 --weeks 8 --tonight 26 -
 ```
 
 Close AceDraw before seeding the database it is using, or restart it afterwards.
+
+To screenshot the screens that need weeks of history (reports, kinds of session, juniors and the outdoor board), run the capture on a seeded data folder with `ACEDRAW_CAPTURE_SEEDED=1` as well.
 
 ## Layout
 

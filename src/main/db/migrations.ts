@@ -145,4 +145,32 @@ export const MIGRATIONS: string[] = [
 
   ALTER TABLE attendance ADD COLUMN comment TEXT;
   `,
+  // Kinds of session (Scheduled Play, Juniors), juniors on the club list, and
+  // what players tell the organisers away from check-out. Existing sessions
+  // get the first kind when the app next opens (ClubRepo.ensureSessionTypes).
+  `
+  CREATE TABLE session_types (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    round_minutes INTEGER NOT NULL DEFAULT 20,
+    who TEXT NOT NULL DEFAULT 'everyone' CHECK (who IN ('everyone', 'adults', 'juniors')),
+    courts TEXT NOT NULL DEFAULT '[]',
+    times TEXT NOT NULL DEFAULT '[]',
+    sort_order INTEGER NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1
+  );
+
+  ALTER TABLE sessions ADD COLUMN type_id TEXT REFERENCES session_types(id);
+  ALTER TABLE players ADD COLUMN junior INTEGER NOT NULL DEFAULT 0;
+
+  CREATE TABLE comments (
+    id TEXT PRIMARY KEY,
+    player_id TEXT NOT NULL REFERENCES players(id),
+    date TEXT NOT NULL,
+    comment TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX comments_by_time ON comments(created_at);
+  CREATE INDEX attendance_by_player ON attendance(player_id);
+  `,
 ];

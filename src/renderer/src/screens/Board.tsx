@@ -34,7 +34,7 @@ export function Board({ state }: { state: ClubState }) {
         <div />
         <div className="board-welcome">
           {logo && <img className="board-welcome-logo" src={logo} alt={state.clubName} />}
-          <h1>Club night</h1>
+          <h1>{state.sessionType.name}</h1>
           {!logo && <p>{state.clubName}</p>}
           <p>
             {state.session

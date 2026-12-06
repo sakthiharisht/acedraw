@@ -5,6 +5,125 @@ import type { ClubService } from './club';
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Screenshot helpers for one window. */
+function helpers(win: BrowserWindow, dir: string) {
+  const run = (js: string) => win.webContents.executeJavaScript(js);
+  const shot = async (target: BrowserWindow, name: string, settle = 700) => {
+    await wait(settle);
+    for (let attempt = 1; ; attempt++) {
+      try {
+        writeFileSync(join(dir, `${name}.png`), (await target.webContents.capturePage()).toPNG());
+        return;
+      } catch (error) {
+        if (attempt === 4) throw new Error(`Screenshot ${name} failed: ${String(error)}`);
+        await wait(500);
+      }
+    }
+  };
+  const go = (route: string) => run(`location.hash = '#/${route}'`);
+  const click = (selector: string, index = 0) => run(`document.querySelectorAll(${JSON.stringify(selector)})[${index}]?.click()`);
+  const type = (selector: string, text: string) =>
+    run(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      const set = Object.getOwnPropertyDescriptor(proto, 'value').set;
+      set.call(el, ${JSON.stringify(text)});
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+  const scrollTo = (selector: string) => run(`document.querySelector(${JSON.stringify(selector)})?.scrollIntoView({ block: 'start' })`);
+  const center = (selector: string, index = 0): Promise<{ x: number; y: number }> =>
+    run(`(() => {
+      const r = document.querySelectorAll(${JSON.stringify(selector)})[${index}].getBoundingClientRect();
+      return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
+    })()`);
+  return { run, shot, go, click, type, scrollTo, center };
+}
+
+/**
+ * Development aid, run when ACEDRAW_CAPTURE_DIR and ACEDRAW_CAPTURE_SEEDED are
+ * set, on a data folder filled by the test-data script: screenshots the
+ * screens that need weeks of history (reports, sessions, juniors, the outdoor
+ * board), then quits.
+ */
+export async function runSeededCapture(club: ClubService, main: BrowserWindow, inside: BrowserWindow, dir: string, openOutdoor: () => BrowserWindow) {
+  if (!club.getState().players.some((p) => p.notes === 'Test player')) {
+    console.error('Seeded capture needs a data folder filled by npm run seed.');
+    app.exit(1);
+    return;
+  }
+  mkdirSync(dir, { recursive: true });
+  const { run, shot, go, click, type, scrollTo, center } = helpers(main, dir);
+  await Promise.all([loaded(main), loaded(inside)]);
+  await wait(800);
+
+  // Reports: the last three months, a hover on one session, then the players.
+  await go('reports');
+  await wait(1200);
+  await shot(main, '30-reports');
+  const column = await center('.turnout .column path', 10);
+  main.webContents.sendInputEvent({ type: 'mouseMove', x: column.x, y: column.y });
+  await shot(main, '30a-reports-hover', 400);
+  await scrollTo('.meter-list');
+  await shot(main, '31-reports-players');
+  await go('checkin');
+  await go('reports');
+  await wait(300);
+  await run(`(() => {
+    const el = document.querySelector('.reports-bar select');
+    const option = [...el.options].find((o) => o.textContent === 'Juniors');
+    if (!option) return;
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(el, option.value);
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await shot(main, '31a-reports-juniors', 1200);
+
+  // Settings: kinds of session, and screens.
+  await go('settings');
+  await wait(400);
+  await scrollTo('.sessions-card');
+  await shot(main, '32-settings-sessions');
+  await scrollTo('.screens-card');
+  await shot(main, '33-settings-screens');
+
+  // Juniors on the club list.
+  await go('players');
+  await wait(300);
+  await run(`[...document.querySelectorAll('.players-bar .toggle')].find((b) => b.textContent.startsWith('Juniors'))?.click()`);
+  await shot(main, '34-players-juniors');
+
+  // Telling the organisers something, any time.
+  await go('checkin');
+  await wait(300);
+  await shot(main, '35-checkin');
+  await click('.checkin-head .btn.ghost');
+  const someone = club.getState().players.find((p) => !p.junior)!;
+  await type('.dialog .input.large', someone.name.split(' ')[0]!);
+  await shot(main, '36-tell-us-who', 400);
+  await click('.tell-names .result');
+  await type('.dialog textarea', 'Could I have a few more hard-fought games? Happy with anyone.');
+  await shot(main, '36a-tell-us-words', 400);
+  await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
+
+  // A round on court, on the inside and outdoor boards.
+  club.makeDraft(false);
+  club.publish();
+  await go('desk');
+  await shot(main, '37-desk-session');
+  const outdoor = openOutdoor();
+  await loaded(outdoor);
+  outdoor.setContentSize(1920, 1080);
+  await shot(outdoor, '38-outdoor-walk-on', 1200);
+  club.startRound();
+  await shot(outdoor, '38a-outdoor-light', 800);
+  club.setOutdoorStyle('dark');
+  await shot(outdoor, '39-outdoor-dark', 800);
+  club.endRound();
+  await shot(outdoor, '40-outdoor-time', 300);
+  club.setOutdoorStyle('light');
+  await shot(inside, '41-board', 6500);
+  app.quit();
+}
+
 function loaded(win: BrowserWindow): Promise<void> {
   return win.webContents.isLoading()
     ? new Promise((resolve) => win.webContents.once('did-finish-load', () => resolve()))
@@ -23,7 +142,9 @@ export async function runCapture(
   board: BrowserWindow,
   dir: string,
   /** What the app does after a session: the assistant reads players' comments. */
-  afterSession: () => Promise<unknown> = async () => undefined,
+  afterSession: () => Promise<unknown>,
+  /** Opens the outdoor board's window. */
+  openOutdoor: () => BrowserWindow,
 ) {
   if (club.getState().players.length > 0) {
     console.error('Capture mode needs an empty data folder: set ACEDRAW_DATA_DIR to a new folder.');
@@ -143,8 +264,12 @@ export async function runCapture(
   await go('settings');
   await shot(main, '14-settings');
 
-  // The board, and the bell
+  // The board, the outdoor board, and the bell
   await shot(board, '15-board', 0);
+  const outdoor = openOutdoor();
+  await loaded(outdoor);
+  await shot(outdoor, '15a-outdoor', 800);
+  outdoor.close();
   club.endRound();
   await shot(board, '16-board-bell', 900);
   await shot(board, '17-board-after-bell', 6500);

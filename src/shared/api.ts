@@ -1,5 +1,23 @@
 import type { CourtId, PlayerId } from '../engine/types';
-import type { AiStatus, ClubState, Feedback, NewPlayer, NewRule, NoteReading, PlayerChanges, PlayerProfile, ProfileGuess, StoredPlayer, Theme } from './types';
+import type {
+  AiStatus,
+  AttendanceReport,
+  BoardKind,
+  ClubState,
+  Feedback,
+  NewPlayer,
+  NewRule,
+  NoteReading,
+  OutdoorStyle,
+  PlayerChanges,
+  PlayerProfile,
+  ProfileGuess,
+  ScreenInfo,
+  SessionType,
+  SessionTypeChanges,
+  StoredPlayer,
+  Theme,
+} from './types';
 
 /** What the screens can ask the main process to do. Every call returns a promise. */
 // chooseClubLogo opens a dialog, so the main process implements it asynchronously.
@@ -10,6 +28,8 @@ export interface ClubActions {
   checkOut(playerId: PlayerId, feedback?: Feedback, comment?: string): void;
   /** For a check-in tapped by mistake. */
   undoCheckIn(playerId: PlayerId): void;
+  /** Something a player tells the organisers on the feedback screen, at any time. */
+  leaveComment(playerId: PlayerId, comment: string): void;
   addPlayer(input: NewPlayer, checkIn: boolean): StoredPlayer;
   updatePlayer(id: PlayerId, changes: PlayerChanges): StoredPlayer;
   /** A player at a glance, from the last six weeks. */
@@ -48,9 +68,24 @@ export interface ClubActions {
   clearClubLogo(): void;
   getClubLogo(): string | null;
   setTheme(theme: Theme): void;
-  /** Opens or brings back the players' board; true if it went to a second screen. */
+  /** Opens or brings back the players' boards; true if the inside board went to a screen of its own. */
   showBoard(): boolean;
-  setRoundMinutes(minutes: number): void;
+  /** Opens the outdoor board: on its screen if one is set, otherwise in a window. True if it went to its screen. */
+  showOutdoorBoard(): boolean;
+  /** The screens plugged into this PC, and which board each shows. */
+  listScreens(): ScreenInfo[];
+  setScreenUse(screenId: string, shows: BoardKind | null): void;
+  setOutdoorStyle(style: OutdoorStyle): void;
+  /** Changes the kind of today's session (or of the next one, if none is open). */
+  setSessionType(typeId: string): void;
+  addSessionType(input: Omit<SessionType, 'id'>): SessionType;
+  updateSessionType(id: string, changes: SessionTypeChanges): SessionType;
+  removeSessionType(id: string): void;
+  makeDefaultSessionType(id: string): void;
+  /** Who came and how often; dates are YYYY-MM-DD, both included. */
+  attendanceReport(from: string, to: string, typeId: string | null): AttendanceReport;
+  /** Saves the report as a spreadsheet, asking where; true if saved. */
+  saveAttendance(kind: 'check-ins' | 'players', from: string, to: string, typeId: string | null): boolean | Promise<boolean>;
   setOrganiserPin(pin: string, currentPin?: string): void;
   verifyPin(pin: string): boolean;
 }
@@ -62,6 +97,7 @@ export const ACTION_NAMES: ActionName[] = [
   'checkIn',
   'checkOut',
   'undoCheckIn',
+  'leaveComment',
   'addPlayer',
   'updatePlayer',
   'playerProfile',
@@ -92,7 +128,17 @@ export const ACTION_NAMES: ActionName[] = [
   'getClubLogo',
   'setTheme',
   'showBoard',
-  'setRoundMinutes',
+  'showOutdoorBoard',
+  'listScreens',
+  'setScreenUse',
+  'setOutdoorStyle',
+  'setSessionType',
+  'addSessionType',
+  'updateSessionType',
+  'removeSessionType',
+  'makeDefaultSessionType',
+  'attendanceReport',
+  'saveAttendance',
   'setOrganiserPin',
   'verifyPin',
 ];

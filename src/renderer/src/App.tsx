@@ -7,7 +7,9 @@ import { clock } from './format';
 import { Board } from './screens/Board';
 import { CheckIn } from './screens/CheckIn';
 import { Desk } from './screens/Desk';
+import { OutdoorBoard } from './screens/OutdoorBoard';
 import { Players } from './screens/Players';
+import { Reports } from './screens/Reports';
 import { Review } from './screens/Review';
 import { Settings } from './screens/Settings';
 
@@ -16,6 +18,7 @@ const TABS = [
   { route: 'desk', label: 'Organiser', organiser: true },
   { route: 'players', label: 'Players', organiser: true },
   { route: 'review', label: 'Review', organiser: true },
+  { route: 'reports', label: 'Reports', organiser: true },
   { route: 'settings', label: 'Settings', organiser: true },
 ] as const;
 
@@ -31,6 +34,7 @@ export function App() {
   }, [theme]);
   if (!state) return null;
   if (route === 'board') return <Board state={state} />;
+  if (route === 'outdoor') return <OutdoorBoard state={state} />;
   return <Main route={route} state={state} />;
 }
 
@@ -114,6 +118,8 @@ function Main({ route, state }: { route: string; state: ClubState }) {
           <Players state={state} />
         ) : tab.route === 'review' ? (
           <Review state={state} />
+        ) : tab.route === 'reports' ? (
+          <Reports state={state} />
         ) : tab.route === 'settings' ? (
           <Settings state={state} />
         ) : (
@@ -128,7 +134,7 @@ function Main({ route, state }: { route: string; state: ClubState }) {
 function RoundPill({ state }: { state: ClubState }) {
   const now = useNow();
   const round = state.current;
-  if (!round) return state.session ? <span className="round-pill">{state.present.length} here tonight</span> : null;
+  if (!round) return state.session ? <span className="round-pill">{state.present.length} here today</span> : null;
   if (round.endedAt) {
     return (
       <span className="round-pill done">

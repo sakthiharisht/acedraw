@@ -75,6 +75,7 @@ export function Desk({ state }: { state: ClubState }) {
       <div className="empty">
         <h2>Nobody is checked in yet</h2>
         <div>Players check in on the Check in screen. The draw appears here once people arrive.</div>
+        <SessionPicker state={state} />
       </div>
     );
   }
@@ -372,11 +373,30 @@ function DraftCourt({
   );
 }
 
+/** Today's kind of session. Changing it changes who is on the check-in list, the round length, and (before the first round) the courts. */
+function SessionPicker({ state }: { state: ClubState }) {
+  if (state.sessionTypes.length < 2) return null;
+  return (
+    <label className="session-picker" title="Changes the check-in list and the round length, and before the first round, the courts">
+      <span>{state.session ? "Today's session" : 'Next session'}</span>
+      <select className="input" value={state.sessionType.id} onChange={(e) => void attempt(() => api.setSessionType(e.target.value))}>
+        {state.sessionTypes.map((t) => (
+          <option key={t.id} value={t.id}>
+            {t.name}
+          </option>
+        ))}
+        {!state.sessionTypes.some((t) => t.id === state.sessionType.id) && <option value={state.sessionType.id}>{state.sessionType.name}</option>}
+      </select>
+    </label>
+  );
+}
+
 function CurrentRound({ state, onEndNight }: { state: ClubState; onEndNight: () => void }) {
   const now = useNow();
   const round = state.current;
   return (
     <div className={`now-strip ${round?.endedAt ? 'done' : ''}`}>
+      <SessionPicker state={state} />
       {round ? (
         <>
           <strong>Round {round.number}</strong>
@@ -406,7 +426,7 @@ function CurrentRound({ state, onEndNight }: { state: ClubState; onEndNight: () 
         </button>
       )}
       <button type="button" className="btn small" onClick={onEndNight}>
-        End the night
+        End the session
       </button>
     </div>
   );
@@ -415,8 +435,8 @@ function CurrentRound({ state, onEndNight }: { state: ClubState; onEndNight: () 
 function EndNight({ onClose }: { onClose: () => void }) {
   return (
     <Modal onClose={onClose}>
-      <h2>End tonight's session?</h2>
-      <p>Everyone still here is checked out and the draft is cleared. Tonight's matches are saved for next week's draws, and a backup is made.</p>
+      <h2>End today's session?</h2>
+      <p>Everyone still here is checked out and the draft is cleared. Today's matches are saved for next week's draws, and a backup is made.</p>
       <div className="dialog-actions">
         <button type="button" className="btn ghost" onClick={onClose}>
           Keep going
@@ -432,7 +452,7 @@ function EndNight({ onClose }: { onClose: () => void }) {
             })
           }
         >
-          End the night
+          End the session
         </button>
       </div>
     </Modal>
