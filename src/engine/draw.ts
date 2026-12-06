@@ -243,9 +243,10 @@ export interface FixSuggestion {
 
 /**
  * "Fix this court": the single swap involving a player on this court that
- * most improves the whole draw, or null if no swap helps.
+ * most improves the whole draw, or null if no swap helps. Players in `stay`
+ * are never moved (the organiser locked them with their partner).
  */
-export function suggestFix(input: DrawInput, draw: DrawLayout, courtId: CourtId): FixSuggestion | null {
+export function suggestFix(input: DrawInput, draw: DrawLayout, courtId: CourtId, stay: PlayerId[] = []): FixSuggestion | null {
   const s = setup(input);
   const model = new CostModel(s.players, s.history, s.config, s.requestedPartner, s.apartPairs, noRules(s.players.length));
   const { placements, bench } = toPlacements(s, draw);
@@ -255,14 +256,15 @@ export function suggestFix(input: DrawInput, draw: DrawLayout, courtId: CourtId)
   const total = () =>
     placements.reduce((sum, p) => sum + courtCost(model, p), 0) + bench.reduce((sum, p) => sum + model.benchCost(p), 0);
 
-  // Every position a player can be in: a team slot on an unlocked court, or the bench.
+  // Every position a player can be moved from: a team slot on an unlocked court, or the bench.
   type Spot = { list: number[]; index: number };
+  const staying = new Set(stay.map((id) => s.indexOf.get(id)));
   const spots: Spot[] = [];
+  const addSpots = (list: number[]) => list.forEach((p, index) => !staying.has(p) && spots.push({ list, index }));
   for (const p of placements) {
-    if (p.locked) continue;
-    for (const team of p.teams) team.forEach((_, index) => spots.push({ list: team, index }));
+    if (!p.locked) p.teams.forEach(addSpots);
   }
-  bench.forEach((_, index) => spots.push({ list: bench, index }));
+  addSpots(bench);
   const onTarget = spots.filter((spot) => target.teams.includes(spot.list));
 
   const before = total();

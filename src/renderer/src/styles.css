@@ -951,9 +951,45 @@ button {
 
 .team {
   display: grid;
-  grid-template-columns: 1fr 1fr auto;
+  grid-template-columns: 1fr auto 1fr auto;
   gap: 6px;
   align-items: center;
+  border-radius: 10px;
+}
+
+/* Two partners the organiser linked: they stay together when the rest is redrawn. */
+.team.paired {
+  background: var(--green-soft);
+  box-shadow: 0 0 0 4px var(--green-soft);
+}
+
+.pair-link {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--line-2);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.pair-link:hover {
+  color: var(--ink);
+  border-color: var(--ink-3);
+}
+
+.pair-link.on {
+  border: 1px solid var(--green);
+  background: var(--green);
+  color: #fff;
+}
+
+.btn.undo span {
+  font-size: 16px;
+  line-height: 1;
 }
 
 .team.singles {

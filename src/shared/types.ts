@@ -165,8 +165,12 @@ export interface Draft {
   lockedCourts: CourtId[];
   /** Courts the organiser changed by hand; kept when the draft updates. */
   editedCourts: CourtId[];
+  /** Partners the organiser locked together; they stay partners when the rest is redrawn. */
+  lockedPairs: [PlayerId, PlayerId][];
   /** Swaps the organiser has made to this draft. */
   swaps: number;
+  /** The organiser's last change, which Undo takes back ("swapped Jo and Sam"), or null if there is none. */
+  undo: string | null;
 }
 
 /** Everything the screens need, pushed from the main process on every change. */

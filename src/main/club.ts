@@ -71,8 +71,13 @@ interface DraftState {
   engine: DrawResult;
   locked: Set<CourtId>;
   edited: Set<CourtId>;
+  /** Partners the organiser locked together: they stay partners when the rest is redrawn. */
+  pairs: [PlayerId, PlayerId][];
   swaps: number;
 }
+
+/** How many of the organiser's changes Undo can take back. */
+const UNDO_STEPS = 30;
 
 type Listener = () => void;
 
@@ -83,6 +88,8 @@ type Listener = () => void;
  */
 export class ClubService {
   private draft: DraftState | null = null;
+  /** The draft before each of the organiser's changes, newest last, with what the change was. */
+  private undoStack: { draft: DraftState; change: string }[] = [];
   private seed = 1;
   private bellTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly changeListeners = new Set<Listener>();
@@ -134,7 +141,7 @@ export class ClubService {
       present: session ? this.repo.presentPlayerIds(session.id) : [],
       courts,
       current: session ? (this.repo.latestRound(session.id) ?? null) : null,
-      draft: this.draft ? toDraft(this.draft) : null,
+      draft: this.draft ? toDraft(this.draft, this.undoStack.at(-1)?.change ?? null) : null,
       sessionType,
       sessionTypes: this.repo.listSessionTypes(),
       roundMinutes: sessionType.roundMinutes,
@@ -287,7 +294,11 @@ export class ClubService {
       firstSeen: seen.get(playerId)?.first ?? from,
       lastSeen: seen.get(playerId)?.last ?? to,
     });
-    const byVisits = (a: ReportPlayer, b: ReportPlayer) => b.visits - a.visits || b.lastSeen.localeCompare(a.lastSeen);
+    // Ties go A to Z, so the list doesn't shuffle between visits.
+    const names = new Map(this.repo.listPlayers(true).map((p) => [p.id, p.name]));
+    const byName = (a: ReportPlayer, b: ReportPlayer) =>
+      (names.get(a.playerId) ?? '').localeCompare(names.get(b.playerId) ?? '', 'en-NZ', { sensitivity: 'base' });
+    const byVisits = (a: ReportPlayer, b: ReportPlayer) => b.visits - a.visits || b.lastSeen.localeCompare(a.lastSeen) || byName(a, b);
 
     // Regulars who have stopped coming: judged on the weeks before the last date, whatever the period.
     const awayFrom = addDays(to, -(AWAY_DAYS - 1));
@@ -494,42 +505,22 @@ export class ClubService {
 
   // The draft
 
-  /** Makes a fresh draft, keeping courts the organiser locked or changed by hand. */
+  /**
+   * Makes a fresh draft. Redrawing (keepEdits) keeps the courts the organiser
+   * locked or changed by hand and the pairs they locked together; starting
+   * over keeps nothing. Either can be undone.
+   */
   makeDraft(keepEdits = true): void {
     this.ensureSession();
-    const input = this.drawInput();
-    const keep = keepEdits && this.draft ? new Set([...this.draft.locked, ...this.draft.edited]) : new Set<CourtId>();
-    const lockedCourts = (this.draft?.result.courts ?? [])
-      .filter((c) => keep.has(c.courtId))
-      .map((c) => ({ courtId: c.courtId, teams: c.teams }));
-    this.seed += 1;
-    const result = makeDraw({ ...input, locks: { ...input.locks, courts: lockedCourts }, seed: this.seed });
-
-    // A kept court the engine couldn't keep (someone left, court closed) is no longer kept.
-    const keptNow = new Set(result.courts.filter((c) => c.locked).map((c) => c.courtId));
-    const locked = new Set([...(this.draft?.locked ?? [])].filter((id) => keepEdits && keptNow.has(id)));
-    const edited = new Set([...(this.draft?.edited ?? [])].filter((id) => keepEdits && keptNow.has(id)));
-    this.draft = {
-      result: this.markLocks(result, locked),
-      engine: result,
-      locked,
-      edited,
-      swaps: keepEdits ? (this.draft?.swaps ?? 0) : 0,
-    };
+    const before = this.draft;
+    this.draw(keepEdits);
+    if (before) this.remember(before, keepEdits ? 'redrew the rest' : 'started over');
     this.changed();
   }
 
   /** Swaps two players in the draft: on courts, or between a court and sitting out. */
   swapPlayers(a: PlayerId, b: PlayerId): void {
-    const draft = this.requireDraft();
-    const input = this.drawInput();
-    const layout = swapInLayout(toLayout(draft.result), a, b);
-    for (const court of layout.courts) {
-      if (court.teams.flat().some((id) => id === a || id === b)) draft.edited.add(court.courtId);
-    }
-    draft.result = this.markLocks(evaluateDraw(input, layout), draft.locked);
-    draft.swaps += 1;
-    this.changed();
+    this.edit(`swapped ${this.nameOf(a)} and ${this.nameOf(b)}`, (draft) => this.swapIn(draft, a, b));
   }
 
   /**
@@ -538,43 +529,72 @@ export class ClubService {
    */
   moveMatch(from: CourtId, to: CourtId): void {
     if (from === to) return;
-    const draft = this.requireDraft();
     const input = this.drawInput();
     if (!input.courts.some((c) => c.id === to)) throw new Error('That court is not available');
-    const layout = toLayout(draft.result);
-    const moving = layout.courts.find((c) => c.courtId === from);
-    if (!moving) throw new Error('There is no match on that court');
-    const other = layout.courts.find((c) => c.courtId === to);
-    moving.courtId = to;
-    if (other) other.courtId = from;
-    for (const set of [draft.locked, draft.edited]) {
-      const hadFrom = set.delete(from);
-      const hadTo = set.delete(to);
-      if (hadFrom) set.add(to);
-      if (hadTo) set.add(from);
-    }
-    draft.edited.add(to);
-    if (other) draft.edited.add(from);
-    draft.result = this.markLocks(evaluateDraw(input, layout), draft.locked);
-    draft.swaps += 1;
-    this.changed();
+    const swapping = this.requireDraft().result.courts.some((c) => c.courtId === to);
+    const change = swapping
+      ? `swapped the matches on ${this.courtName(from)} and ${this.courtName(to)}`
+      : `moved the match on ${this.courtName(from)} to ${this.courtName(to)}`;
+    this.edit(change, (draft) => {
+      const layout = toLayout(draft.result);
+      const moving = layout.courts.find((c) => c.courtId === from);
+      if (!moving) throw new Error('There is no match on that court');
+      const other = layout.courts.find((c) => c.courtId === to);
+      moving.courtId = to;
+      if (other) other.courtId = from;
+      for (const set of [draft.locked, draft.edited]) {
+        const hadFrom = set.delete(from);
+        const hadTo = set.delete(to);
+        if (hadFrom) set.add(to);
+        if (hadTo) set.add(from);
+      }
+      draft.edited.add(to);
+      if (other) draft.edited.add(from);
+      draft.result = this.markLocks(evaluateDraw(input, layout), draft.locked);
+      draft.swaps += 1;
+    });
   }
 
   toggleCourtLock(courtId: CourtId): void {
+    const locking = !this.requireDraft().locked.has(courtId);
+    this.edit(`${locking ? 'locked' : 'unlocked'} ${this.courtName(courtId)}`, (draft) => {
+      if (locking) draft.locked.add(courtId);
+      else draft.locked.delete(courtId);
+      draft.result = this.markLocks(draft.result, draft.locked);
+    });
+  }
+
+  /**
+   * Locks two partners together, or unlocks them: when the rest is redrawn
+   * they stay partners, though their court and opponents may change.
+   */
+  togglePairLock(a: PlayerId, b: PlayerId): void {
     const draft = this.requireDraft();
-    if (draft.locked.has(courtId)) draft.locked.delete(courtId);
-    else draft.locked.add(courtId);
-    draft.result = this.markLocks(draft.result, draft.locked);
-    this.changed();
+    if (!arePartners(draft.result, [a, b])) throw new Error(`${this.nameOf(a)} and ${this.nameOf(b)} are not partners in this draw`);
+    const locked = draft.pairs.some((pair) => pair.includes(a) && pair.includes(b));
+    const names = `${this.nameOf(a)} and ${this.nameOf(b)}`;
+    this.edit(locked ? `stopped keeping ${names} together` : `kept ${names} together`, (next) => {
+      next.pairs = locked ? next.pairs.filter((pair) => !(pair.includes(a) && pair.includes(b))) : [...next.pairs, [a, b]];
+    });
   }
 
   /** Applies the best single swap for a court. Returns the players swapped, or null if nothing helps. */
   fixCourt(courtId: CourtId): [PlayerId, PlayerId] | null {
     const draft = this.requireDraft();
-    const fix = suggestFix(this.drawInput(), toLayout(draft.result), courtId);
+    const fix = suggestFix(this.drawInput(), toLayout(draft.result), courtId, draft.pairs.flat());
     if (!fix) return null;
-    this.swapPlayers(fix.swap[0], fix.swap[1]);
+    const [a, b] = fix.swap;
+    this.edit(`fixed ${this.courtName(courtId)} by swapping ${this.nameOf(a)} and ${this.nameOf(b)}`, (next) => this.swapIn(next, a, b));
     return fix.swap;
+  }
+
+  /** Takes back the organiser's last change to the draft. Returns what the change was, or null if there was none. */
+  undo(): string | null {
+    const last = this.undoStack.pop();
+    if (!last || !this.draft) return null;
+    this.draft = last.draft;
+    this.changed();
+    return last.change;
   }
 
   // Rounds
@@ -594,7 +614,7 @@ export class ClubService {
       },
       this.iso(),
     );
-    this.draft = null;
+    this.clearDraft();
     this.scheduleBell();
     this.makeDraft(false);
   }
@@ -625,7 +645,7 @@ export class ClubService {
     const session = this.repo.openSession();
     if (!session) return;
     this.repo.endSession(session.id, this.iso());
-    this.draft = null;
+    this.clearDraft();
     clearTimeout(this.bellTimer);
     this.reviewRatings();
   }
@@ -846,7 +866,80 @@ export class ClubService {
 
   /** Keeps the draft up to date when people come and go, without losing the organiser's changes. */
   private refreshDraft(): void {
-    if (this.draft) this.makeDraft(true);
+    if (!this.draft) return;
+    this.ensureSession();
+    // The draft's players or courts have changed, so earlier drafts no longer fit.
+    this.undoStack = [];
+    this.draw(true);
+    this.changed();
+  }
+
+  private clearDraft(): void {
+    this.draft = null;
+    this.undoStack = [];
+  }
+
+  /** Draws the draft again. With keepEdits, kept courts and locked pairs survive if they still can. */
+  private draw(keepEdits: boolean): void {
+    const input = this.drawInput();
+    const previous = keepEdits ? this.draft : null;
+    const keep = new Set([...(previous?.locked ?? []), ...(previous?.edited ?? [])]);
+    const lockedCourts = (previous?.result.courts ?? [])
+      .filter((c) => keep.has(c.courtId))
+      .map((c) => ({ courtId: c.courtId, teams: c.teams }));
+    // Someone who has left can't be kept with their partner. A pair on a kept court stays together anyway.
+    const here = new Set(input.players.map((p) => p.id));
+    const onKeptCourt = new Set(lockedCourts.flatMap((c) => c.teams.flat()));
+    const pairs = (previous?.pairs ?? []).filter(([a, b]) => here.has(a) && here.has(b));
+    const partners = pairs.filter(([a, b]) => !onKeptCourt.has(a) && !onKeptCourt.has(b));
+    this.seed += 1;
+    const result = makeDraw({ ...input, locks: { ...input.locks, courts: lockedCourts, partners }, seed: this.seed });
+
+    // A kept court or pair the engine couldn't keep (someone left, court closed) is no longer kept.
+    const keptNow = new Set(result.courts.filter((c) => c.locked).map((c) => c.courtId));
+    const locked = new Set([...(previous?.locked ?? [])].filter((id) => keptNow.has(id)));
+    this.draft = {
+      result: this.markLocks(result, locked),
+      engine: result,
+      locked,
+      edited: new Set([...(previous?.edited ?? [])].filter((id) => keptNow.has(id))),
+      pairs: pairs.filter((pair) => arePartners(result, pair)),
+      swaps: previous?.swaps ?? 0,
+    };
+  }
+
+  /** Makes one of the organiser's changes on a copy of the draft, keeping the old draft for Undo. */
+  private edit(change: string, apply: (draft: DraftState) => void): void {
+    const before = this.requireDraft();
+    const after: DraftState = { ...before, locked: new Set(before.locked), edited: new Set(before.edited), pairs: [...before.pairs] };
+    apply(after);
+    this.draft = after;
+    this.remember(before, change);
+    this.changed();
+  }
+
+  private remember(draft: DraftState, change: string): void {
+    this.undoStack.push({ draft, change });
+    if (this.undoStack.length > UNDO_STEPS) this.undoStack.shift();
+  }
+
+  /** A hand swap: both courts count as changed, and a locked pair it splits is no longer locked. */
+  private swapIn(draft: DraftState, a: PlayerId, b: PlayerId): void {
+    const layout = swapInLayout(toLayout(draft.result), a, b);
+    for (const court of layout.courts) {
+      if (court.teams.flat().some((id) => id === a || id === b)) draft.edited.add(court.courtId);
+    }
+    draft.result = this.markLocks(evaluateDraw(this.drawInput(), layout), draft.locked);
+    draft.pairs = draft.pairs.filter((pair) => arePartners(draft.result, pair));
+    draft.swaps += 1;
+  }
+
+  private nameOf(id: PlayerId): string {
+    return this.repo.getPlayer(id)?.name ?? 'a player';
+  }
+
+  private courtName(id: CourtId): string {
+    return this.repo.listCourts().find((c) => c.id === id)?.name ?? id;
   }
 
   private ensureSession() {
@@ -854,7 +947,7 @@ export class ClubService {
     if (open && open.date === this.today()) return open;
     if (open) {
       this.repo.endSession(open.id, this.iso());
-      this.draft = null;
+      this.clearDraft();
     }
     const type = this.sessionType();
     this.repo.setSetting('nextSessionType', null);
@@ -938,7 +1031,7 @@ function toLayout(result: DrawResult): DrawLayout {
   };
 }
 
-function toDraft(d: DraftState): Draft {
+function toDraft(d: DraftState, undo: string | null): Draft {
   return {
     courts: d.result.courts,
     sittingOut: d.result.sittingOut,
@@ -946,8 +1039,15 @@ function toDraft(d: DraftState): Draft {
     warnings: d.result.warnings,
     lockedCourts: [...d.locked],
     editedCourts: [...d.edited],
+    lockedPairs: d.pairs,
     swaps: d.swaps,
+    undo,
   };
+}
+
+/** Whether two players are partners (on the same team) in a draw. */
+function arePartners(result: DrawResult, [a, b]: [PlayerId, PlayerId]): boolean {
+  return result.courts.some((c) => c.teams.some((team) => team.includes(a) && team.includes(b)));
 }
 
 /** Minutes after midnight from "9:30" or "13:00", or null if it isn't a time. */

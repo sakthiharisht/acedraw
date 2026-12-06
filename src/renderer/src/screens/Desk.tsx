@@ -1,4 +1,4 @@
-import { useMemo, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useMemo, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { CourtAssignment, CourtId, PlayerId } from '../../../engine/types';
 import type { ClubState, StoredCourt, StoredPlayer } from '../../../shared/types';
 import { api, useNow } from '../api';
@@ -60,6 +60,26 @@ export function Desk({ state }: { state: ClubState }) {
     else if (swap) notify(`Swapped ${players.get(swap[0])?.name} and ${players.get(swap[1])?.name}`, 'good');
   };
 
+  const undo = async () => {
+    setSelected(null);
+    const change = await attempt(() => api.undo());
+    if (change) notify(`Undone: ${change}`, 'good');
+  };
+
+  // Ctrl+Z takes back the last change, as everywhere else on a PC.
+  const canUndo = draft?.undo != null;
+  useEffect(() => {
+    if (!canUndo) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z') return;
+      if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable]')) return;
+      e.preventDefault();
+      void undo();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
   const publish = async (confirmed = false) => {
     setSelected(null);
     if (!confirmed && state.current && !state.current.endedAt) return setConfirmPublish(true);
@@ -100,8 +120,17 @@ export function Desk({ state }: { state: ClubState }) {
           <>
             <button
               type="button"
+              className="btn ghost undo"
+              disabled={!draft.undo}
+              title={draft.undo ? `Take back your last change: ${draft.undo} (Ctrl+Z)` : 'Nothing to undo yet'}
+              onClick={() => void undo()}
+            >
+              <span aria-hidden="true">↶</span> Undo
+            </button>
+            <button
+              type="button"
               className="btn"
-              title="Draw again, keeping courts you locked or changed"
+              title="Draw again, keeping courts you locked or changed, and partners you linked"
               onClick={() => void attempt(() => api.makeDraft(true))}
             >
               Redraw the rest
@@ -138,7 +167,7 @@ export function Desk({ state }: { state: ClubState }) {
       {draft && (
         <div className="hint">
           Drag a player onto another player to swap them, or drag a court's top bar to move the whole match to another court. Tapping two players
-          swaps them too.
+          swaps them too. The link between two partners keeps them together when you redraw. Undo takes back your last change.
         </div>
       )}
 
@@ -158,6 +187,8 @@ export function Desk({ state }: { state: ClubState }) {
                     selected={selected}
                     dragging={drag.dragging}
                     edited={draft.editedCourts.includes(c.id)}
+                    pairs={draft.lockedPairs}
+                    onPair={(a, b) => void attempt(() => api.togglePairLock(a, b))}
                     onTap={(id) => drag.tap(() => void tap(id))()}
                     grabPlayer={grabPlayer}
                     grabMatch={drag.grab({ kind: 'match', courtId: c.id, label: matchLabel(court, players) })}
@@ -263,6 +294,8 @@ function DraftCourt({
   selected,
   dragging,
   edited,
+  pairs,
+  onPair,
   onTap,
   grabPlayer,
   grabMatch,
@@ -277,6 +310,8 @@ function DraftCourt({
   selected: PlayerId | null;
   dragging: Dragging | null;
   edited: boolean;
+  pairs: [PlayerId, PlayerId][];
+  onPair: (a: PlayerId, b: PlayerId) => void;
   onTap: (id: PlayerId) => void;
   grabPlayer: (id: PlayerId) => (e: ReactPointerEvent) => void;
   grabMatch: (e: ReactPointerEvent) => void;
@@ -338,28 +373,37 @@ function DraftCourt({
           </button>
         </span>
       </div>
-      {court.teams.map((team, t) => (
-        <div key={t}>
-          {t === 1 && <div className="vs">VS</div>}
-          <div className={`team ${court.kind === 'singles' ? 'singles' : ''}`}>
-            {team.map((id) => (
-              <PlayerChip
-                key={id}
-                player={players.get(id)}
-                selected={selected === id}
-                warn={warnFor(id)}
-                onClick={() => onTap(id)}
-                onPointerDown={grabPlayer(id)}
-                lifted={dragging?.item.kind === 'player' && dragging.item.id === id}
-                dropOver={dragging?.target?.kind === 'player' && dragging.target.id === id}
-              />
-            ))}
-            <span className="sum num" title="Team total, A1 = 9 down to C3 = 1">
-              {sum(team)}
-            </span>
+      {court.teams.map((team, t) => {
+        const [a, b] = team;
+        const paired = a !== undefined && b !== undefined && pairs.some((pair) => pair.includes(a) && pair.includes(b));
+        const chip = (id: PlayerId) => (
+          <PlayerChip
+            key={id}
+            player={players.get(id)}
+            selected={selected === id}
+            warn={warnFor(id)}
+            onClick={() => onTap(id)}
+            onPointerDown={grabPlayer(id)}
+            lifted={dragging?.item.kind === 'player' && dragging.item.id === id}
+            dropOver={dragging?.target?.kind === 'player' && dragging.target.id === id}
+          />
+        );
+        return (
+          <div key={t}>
+            {t === 1 && <div className="vs">VS</div>}
+            <div className={`team ${court.kind === 'singles' ? 'singles' : ''} ${paired ? 'paired' : ''}`}>
+              {a !== undefined && chip(a)}
+              {a !== undefined && b !== undefined && (
+                <PairLink paired={paired} names={[firstName(players.get(a)), firstName(players.get(b))]} onClick={() => onPair(a, b)} />
+              )}
+              {b !== undefined && chip(b)}
+              <span className="sum num" title="Team total, A1 = 9 down to C3 = 1">
+                {sum(team)}
+              </span>
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
       {court.warnings.length > 0 && (
         <ul className="warnings">
           {court.warnings.map((w) => (
@@ -370,6 +414,21 @@ function DraftCourt({
         </ul>
       )}
     </div>
+  );
+}
+
+const firstName = (player: StoredPlayer | undefined) => player?.name.split(/\s+/)[0] ?? 'this player';
+
+/** The link between two partners: on, they stay partners when the rest is redrawn. */
+function PairLink({ paired, names: [a, b], onClick }: { paired: boolean; names: [string, string]; onClick: () => void }) {
+  const label = paired ? `${a} and ${b} are kept together. Tap to let Redraw split them.` : `Keep ${a} and ${b} together when you redraw`;
+  return (
+    <button type="button" className={`pair-link ${paired ? 'on' : ''}`} aria-pressed={paired} aria-label={label} title={label} onClick={onClick}>
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+        <rect x="2" y="8" width="11.5" height="8" rx="4" />
+        <rect x="10.5" y="8" width="11.5" height="8" rx="4" />
+      </svg>
+    </button>
   );
 }
 

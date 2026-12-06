@@ -276,6 +276,139 @@ describe('a club night', () => {
   });
 });
 
+describe("undo and locked pairs on the organiser's desk", () => {
+  const nameOf = (club: ClubService, id: string) => club.getState().players.find((p) => p.id === id)!.name;
+  const layout = (club: ClubService) => {
+    const draft = club.getState().draft!;
+    return { courts: draft.courts.map((c) => [c.courtId, c.teams]), sittingOut: draft.sittingOut };
+  };
+  const partnered = (club: ClubService, a: string, b: string) =>
+    club.getState().draft!.courts.some((c) => c.teams.some((t) => t.includes(a) && t.includes(b)));
+
+  it('takes back changes one at a time, newest first, and says what each was', () => {
+    const { club } = setup();
+    addPlayers(club, 16);
+    club.makeDraft();
+    const original = layout(club);
+    const draft = club.getState().draft!;
+    expect(draft.undo).toBeNull();
+    const [one, two] = draft.courts;
+    const a = one!.teams[0][0]!;
+    const b = two!.teams[1][1]!;
+    const free = club.getState().courts.find((c) => !draft.courts.some((d) => d.courtId === c.id))!;
+
+    club.swapPlayers(a, b);
+    club.toggleCourtLock(one!.courtId);
+    club.moveMatch(one!.courtId, free.id);
+    expect(club.getState().draft!.undo).toBe(`moved the match on ${one!.courtName} to ${free.name}`);
+    expect(club.getState().draft!.swaps).toBe(2);
+
+    expect(club.undo()).toBe(`moved the match on ${one!.courtName} to ${free.name}`);
+    expect(club.undo()).toBe(`locked ${one!.courtName}`);
+    expect(club.getState().draft!.lockedCourts).toEqual([]);
+    expect(club.undo()).toBe(`swapped ${nameOf(club, a)} and ${nameOf(club, b)}`);
+    expect(layout(club)).toEqual(original);
+    expect(club.getState().draft!).toMatchObject({ swaps: 0, editedCourts: [], undo: null });
+    expect(club.undo()).toBeNull();
+  });
+
+  it('brings back the draft after Start over or Redraw the rest', () => {
+    const { club } = setup();
+    addPlayers(club, 16);
+    club.makeDraft();
+    const [one, two] = club.getState().draft!.courts;
+    club.swapPlayers(one!.teams[0][0]!, two!.teams[0][0]!);
+    const edited = layout(club);
+
+    club.makeDraft(false);
+    expect(club.getState().draft!).toMatchObject({ swaps: 0, undo: 'started over' });
+    expect(club.undo()).toBe('started over');
+    expect(layout(club)).toEqual(edited);
+    expect(club.getState().draft!.swaps).toBe(1);
+
+    club.makeDraft(true);
+    expect(club.getState().draft!.undo).toBe('redrew the rest');
+    club.undo();
+    expect(layout(club)).toEqual(edited);
+  });
+
+  it('forgets earlier drafts once someone checks in or the round is published', () => {
+    const { club } = setup();
+    addPlayers(club, 16);
+    club.makeDraft();
+    const [one, two] = club.getState().draft!.courts;
+    club.swapPlayers(one!.teams[0][0]!, two!.teams[0][0]!);
+    expect(club.getState().draft!.undo).not.toBeNull();
+    addPlayers(club, 1);
+    expect(club.getState().draft!.undo).toBeNull();
+    expect(club.undo()).toBeNull();
+
+    club.toggleCourtLock(one!.courtId);
+    club.publish();
+    expect(club.getState().draft!.undo).toBeNull();
+  });
+
+  it('keeps a locked pair together when the rest is redrawn, until Start over', () => {
+    const { club } = setup();
+    addPlayers(club, 16);
+    club.makeDraft();
+    const [a, b] = club.getState().draft!.courts[0]!.teams[0] as [string, string];
+    club.togglePairLock(a, b);
+    expect(club.getState().draft!).toMatchObject({ lockedPairs: [[a, b]], undo: `kept ${nameOf(club, a)} and ${nameOf(club, b)} together` });
+    for (let i = 0; i < 5; i++) {
+      club.makeDraft(true);
+      expect(partnered(club, a, b)).toBe(true);
+      expect(club.getState().draft!.lockedPairs).toEqual([[a, b]]);
+      expect(club.getState().draft!.warnings.filter((w) => w.code === 'lock-ignored')).toEqual([]);
+    }
+    // A check-in redraws the rest too.
+    addPlayers(club, 4);
+    expect(partnered(club, a, b)).toBe(true);
+    club.makeDraft(false);
+    expect(club.getState().draft!.lockedPairs).toEqual([]);
+  });
+
+  it('unlocks a pair split by hand or by someone leaving, and only locks partners', () => {
+    const { club } = setup();
+    addPlayers(club, 16);
+    club.makeDraft();
+    const court = club.getState().draft!.courts[0]!;
+    const [a, b] = court.teams[0] as [string, string];
+    const [c] = court.teams[1];
+    expect(() => club.togglePairLock(a, c!)).toThrow(/not partners/);
+
+    club.togglePairLock(a, b);
+    club.togglePairLock(a, b);
+    expect(club.getState().draft!).toMatchObject({ lockedPairs: [], undo: `stopped keeping ${nameOf(club, a)} and ${nameOf(club, b)} together` });
+
+    club.togglePairLock(a, b);
+    club.swapPlayers(b, c!);
+    expect(club.getState().draft!.lockedPairs).toEqual([]);
+    club.undo();
+    expect(club.getState().draft!.lockedPairs).toEqual([[a, b]]);
+
+    club.checkOut(b);
+    expect(club.getState().draft!.lockedPairs).toEqual([]);
+  });
+
+  it('leaves a locked pair alone when fixing their court', () => {
+    const { club } = setup();
+    addPlayers(club, 16);
+    club.makeDraft();
+    for (const court of club.getState().draft!.courts) {
+      const [a, b] = court.teams[0] as [string, string];
+      club.togglePairLock(a, b);
+      const swap = club.fixCourt(court.courtId);
+      if (swap) {
+        expect(swap).not.toContain(a);
+        expect(swap).not.toContain(b);
+        expect(club.getState().draft!.undo).toMatch(new RegExp(`^fixed ${court.courtName} by swapping `));
+      }
+      expect(partnered(club, a, b)).toBe(true);
+    }
+  });
+});
+
 describe('organiser PIN', () => {
   it('lets anyone in until a PIN is set, then checks it', () => {
     const { club } = setup();

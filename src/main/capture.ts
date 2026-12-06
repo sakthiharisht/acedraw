@@ -253,6 +253,13 @@ export async function runCapture(
   await shot(main, '09-desk-player-dropped');
   await dragTo(await center('.court .grip', 3), await center('.court', 0), '10-desk-dragging-match');
   await shot(main, '11-desk-match-moved');
+  // Link two partners, redraw the rest around them, then take the redraw back with Ctrl+Z.
+  await click('.court .pair-link', 8);
+  await shot(main, '11a-desk-pair-linked');
+  await click('.desk-bar .btn', 1);
+  await shot(main, '11b-desk-redrawn-with-pair');
+  await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true }))`);
+  await shot(main, '11c-desk-undone', 400);
 
   // Players and settings
   await go('players');

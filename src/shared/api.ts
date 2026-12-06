@@ -40,7 +40,11 @@ export interface ClubActions {
   swapPlayers(a: PlayerId, b: PlayerId): void;
   moveMatch(from: CourtId, to: CourtId): void;
   toggleCourtLock(courtId: CourtId): void;
+  /** Keeps two partners together when the rest is redrawn, or stops keeping them. */
+  togglePairLock(a: PlayerId, b: PlayerId): void;
   fixCourt(courtId: CourtId): [PlayerId, PlayerId] | null;
+  /** Takes back the organiser's last change to the draft; returns what it was, or null. */
+  undo(): string | null;
   publish(): void;
   /** Starts the timer on the round that's on the board. */
   startRound(): void;
@@ -107,7 +111,9 @@ export const ACTION_NAMES: ActionName[] = [
   'swapPlayers',
   'moveMatch',
   'toggleCourtLock',
+  'togglePairLock',
   'fixCourt',
+  'undo',
   'publish',
   'startRound',
   'endRound',

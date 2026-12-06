@@ -48,6 +48,22 @@ describe('suggestFix', () => {
     expect(fix!.result.cost).toBeLessThan(bad.cost);
   });
 
+  it('leaves players locked with their partner where they are', () => {
+    const input = { players: players(8, [9, 9, 1, 1, 5, 5, 5, 5]), courts: courts(2) };
+    const bad = evaluateDraw(input, {
+      courts: [
+        { courtId: 'c1', teams: [['p01', 'p02'], ['p03', 'p04']] },
+        { courtId: 'c2', teams: [['p05', 'p06'], ['p07', 'p08']] },
+      ],
+      sittingOut: [],
+    });
+    const fix = suggestFix(input, bad, 'c1', ['p01', 'p02']);
+    expect(fix).not.toBeNull();
+    expect(fix!.swap).not.toContain('p01');
+    expect(fix!.swap).not.toContain('p02');
+    expect(suggestFix(input, bad, 'c1', ['p01', 'p02', 'p03', 'p04'])).toBeNull();
+  });
+
   it('suggests nothing when the court is already as good as it gets', () => {
     const input = { players: players(8, [5]), courts: courts(2) };
     expect(suggestFix(input, makeDraw(input), 'c1')).toBeNull();
