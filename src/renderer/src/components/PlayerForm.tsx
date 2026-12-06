@@ -1,16 +1,12 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type { DoublesFormat, GameStyle, Gender } from '../../../engine/types';
-import type { NewPlayer, ProfileGuess, SelfRating } from '../../../shared/types';
-import { GRADES } from '../format';
-
-const RATINGS: { rating: SelfRating; label: string }[] = [
-  { rating: 'A', label: 'Strong club or interclub player' },
-  { rating: 'B', label: 'Regular club player' },
-  { rating: 'C', label: 'Newer, or getting back into it' },
-];
+import { isStartingAnswers, startingLevel, STARTING_QUESTIONS } from '../../../shared/rating';
+import type { NewPlayer, ProfileGuess, SelfRating, StartingAnswers } from '../../../shared/types';
+import { grade, GRADES } from '../format';
 
 /**
- * The form for a new player. At check-in, players rate themselves A, B or C.
+ * The form for a new player. At check-in, players answer four questions about
+ * their tennis, which set a starting grade for an organiser to confirm.
  * Organisers pick the exact grade, A1 to C3, and the player starts confirmed.
  */
 export function PlayerForm({
@@ -36,7 +32,7 @@ export function PlayerForm({
   prefill?: ProfileGuess;
 }) {
   const [name, setName] = useState(initialName.trim().replace(/\b\w/g, (c) => c.toUpperCase()));
-  const [rating, setRating] = useState<SelfRating | null>(null);
+  const [answers, setAnswers] = useState<Partial<StartingAnswers>>({});
   const [level, setLevel] = useState<number | null>(null);
   const [gender, setGender] = useState<Gender | undefined>();
   const [mixed, setMixed] = useState<boolean | undefined>();
@@ -52,9 +48,9 @@ export function PlayerForm({
   useEffect(() => {
     if (!prefill) return;
     const got = new Set<string>();
-    if (prefill.selfRating) {
-      setRating(prefill.selfRating);
-      got.add('rating');
+    if (prefill.answers) {
+      setAnswers((now) => ({ ...now, ...prefill.answers }));
+      for (const key of Object.keys(prefill.answers)) got.add(`answer-${key}`);
     }
     if (prefill.mixed !== undefined) {
       setMixed(prefill.mixed);
@@ -80,18 +76,20 @@ export function PlayerForm({
   }, [filled]);
   const mark = (field: string) => (filled.has(field) ? 'field filled' : 'field');
 
-  const rated = mode === 'kiosk' ? rating !== null : level !== null;
+  const answered = isStartingAnswers(answers) ? answers : null;
+  const rated = mode === 'kiosk' ? answered !== null : level !== null;
   const ready = name.trim() !== '' && rated;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!ready) return setTried(true);
     const doublesFormat: DoublesFormat = mixed === undefined ? 'any' : mixed ? 'mixed' : 'same-gender';
-    const selfRating: SelfRating = mode === 'kiosk' ? rating! : level! >= 7 ? 'A' : level! >= 4 ? 'B' : 'C';
+    const exact = mode === 'kiosk' ? startingLevel(answered!) : level!;
+    const selfRating: SelfRating = exact >= 7 ? 'A' : exact >= 4 ? 'B' : 'C';
     await onSubmit({
       name,
       selfRating,
-      ...(mode === 'organiser' ? { level: level! } : {}),
+      ...(mode === 'organiser' ? { level: level! } : { answers: answered! }),
       ...(gender ? { gender } : {}),
       preferences: { playWithStronger: stronger, playWithWeaker: weaker, singles, doublesFormat, gameStyle: style ?? 'either' },
       ...(notes.trim() ? { notes: notes.trim() } : {}),
@@ -109,17 +107,32 @@ export function PlayerForm({
       {afterName}
 
       {you ? (
-        <div className={mark('rating')}>
-          <span>How would you rate yourself?</span>
-          <div className="choices">
-            {RATINGS.map((r) => (
-              <button key={r.rating} type="button" className={`choice ${rating === r.rating ? 'on' : ''}`} onClick={() => setRating(r.rating)}>
-                <span className="letter-big">{r.rating}</span>
-                <small>{r.label}</small>
-              </button>
-            ))}
-          </div>
-          {tried && !rated && <span className="field-error">Pick A, B or C</span>}
+        <div className="starting">
+          <p className="help">Four quick questions about your tennis set your starting grade. An organiser checks it once they've seen you play.</p>
+          {STARTING_QUESTIONS.map((q) => (
+            <div key={q.key} className={`${mark(`answer-${q.key}`)} question`}>
+              <span>{q.question}</span>
+              <div className={`choices answers n${q.options.length}`}>
+                {q.options.map((o) => (
+                  <button
+                    key={o.value}
+                    type="button"
+                    className={`choice ${answers[q.key] === o.value ? 'on' : ''}`}
+                    aria-pressed={answers[q.key] === o.value}
+                    onClick={() => setAnswers((now) => ({ ...now, [q.key]: o.value }))}
+                  >
+                    {o.label}
+                  </button>
+                ))}
+              </div>
+              {tried && !answers[q.key] && <span className="field-error">Pick one</span>}
+            </div>
+          ))}
+          {answered && (
+            <p className="starting-grade">
+              That starts you at <strong>{grade(startingLevel(answered))}</strong>.
+            </p>
+          )}
         </div>
       ) : (
         <div className="field">

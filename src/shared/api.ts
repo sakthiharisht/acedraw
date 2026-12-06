@@ -1,4 +1,4 @@
-import type { CourtId, PlayerId } from '../engine/types';
+import type { CourtId, PlayerId, PlayerPreferences } from '../engine/types';
 import type {
   AiStatus,
   AttendanceReport,
@@ -28,6 +28,8 @@ export interface ClubActions {
   checkOut(playerId: PlayerId, feedback?: Feedback, comment?: string): void;
   /** For a check-in tapped by mistake. */
   undoCheckIn(playerId: PlayerId): void;
+  /** What a player here wants different this session ("Change for today"); null goes back to their profile. */
+  changeForToday(playerId: PlayerId, preferences: Partial<PlayerPreferences> | null): void;
   /** Something a player tells the organisers on the feedback screen, at any time. */
   leaveComment(playerId: PlayerId, comment: string): void;
   addPlayer(input: NewPlayer, checkIn: boolean): StoredPlayer;
@@ -101,6 +103,7 @@ export const ACTION_NAMES: ActionName[] = [
   'checkIn',
   'checkOut',
   'undoCheckIn',
+  'changeForToday',
   'leaveComment',
   'addPlayer',
   'updatePlayer',

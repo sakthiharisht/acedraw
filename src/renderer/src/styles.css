@@ -2688,3 +2688,61 @@ table.plain .num {
   background: var(--card);
   color: var(--ink);
 }
+
+/* Sign-up: four questions set a new player's starting grade. */
+.starting > .help {
+  margin: 0 0 12px;
+}
+
+.choices.answers {
+  gap: 8px;
+}
+
+.choices.answers.n4 {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.choices.answers .choice {
+  padding: 10px 8px;
+  font-size: 14px;
+  line-height: 1.25;
+}
+
+.starting-grade {
+  margin: 0 0 18px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--green-soft);
+}
+
+/* Change for today */
+.usually {
+  margin-left: 6px;
+  font-style: normal;
+  font-weight: 400;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+
+.usually::before {
+  content: '(';
+}
+
+.usually::after {
+  content: ')';
+}
+
+.today-tag {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.dialog-actions .leave-change {
+  margin-right: auto;
+}

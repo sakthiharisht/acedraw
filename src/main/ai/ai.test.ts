@@ -64,7 +64,10 @@ describe('reading a note', () => {
 describe('a new player\'s words', () => {
   it('keeps only what they said', () => {
     const guess = profileTask('x').read({
-      selfRating: null,
+      years: { words: 'played for years', answer: 'over-5' },
+      competition: { words: 'interclub', answer: 'lower' },
+      often: { words: '', answer: 'weekly' },
+      rally: { words: 'hit hard', answer: 'brilliant' },
       playWithStronger: true,
       playWithWeaker: null,
       gameStyle: 'social',
@@ -72,7 +75,21 @@ describe('a new player\'s words', () => {
       doublesFormat: 'mixed',
       note: ' back after a knee operation ',
     });
-    expect(guess).toEqual({ playWithStronger: true, gameStyle: 'social', mixed: true, note: 'back after a knee operation' });
+    expect(guess).toEqual({
+      answers: { years: 'over-5', competition: 'lower' },
+      playWithStronger: true,
+      gameStyle: 'social',
+      mixed: true,
+      note: 'back after a knee operation',
+    });
+  });
+
+  it('asks the model for an answer to every starting question', () => {
+    const schema = profileTask('x').schema as { properties: Record<string, unknown>; required: string[] };
+    expect(schema.required).toEqual(expect.arrayContaining(['years', 'competition', 'often', 'rally']));
+    expect(schema.properties.rally).toMatchObject({
+      properties: { answer: { anyOf: [{ type: 'string', enum: ['learning', 'steady', 'strong', 'advanced'] }, { type: 'null' }] } },
+    });
   });
 });
 

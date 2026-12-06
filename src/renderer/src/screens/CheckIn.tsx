@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { PlayerId } from '../../../engine/types';
+import type { GameStyle, PlayerId, PlayerPreferences } from '../../../engine/types';
 import type { ClubState, Feedback, ProfileGuess, StoredPlayer } from '../../../shared/types';
 import { api, useNow } from '../api';
 import { Modal } from '../components/Modal';
@@ -26,6 +26,7 @@ export function CheckIn({ state }: { state: ClubState }) {
   const [leaving, setLeaving] = useState<StoredPlayer | null>(null);
   const [adding, setAdding] = useState(false);
   const [telling, setTelling] = useState(false);
+  const [changing, setChanging] = useState<StoredPlayer | null>(null);
   const [justIn, setJustIn] = useState<PlayerId | null>(null);
   const [jumpTo, setJumpTo] = useState<string | null>(null);
   const [atLetter, setAtLetter] = useState<string | null>(null);
@@ -40,6 +41,7 @@ export function CheckIn({ state }: { state: ClubState }) {
     [state.players, who],
   );
   const byId = useMemo(() => new Map(state.players.map((p) => [p.id, p])), [state.players]);
+  const todays = useMemo(() => new Map(state.changesForToday.map((c) => [c.playerId, c.preferences])), [state.changesForToday]);
   const usedLetters = useMemo(() => new Set(active.map((p) => fileUnder(p.name))), [active]);
 
   const searching = query.trim() !== '';
@@ -115,14 +117,17 @@ export function CheckIn({ state }: { state: ClubState }) {
     await attempt(async () => {
       await api.checkIn(player.id);
       setJustIn(player.id);
-      notify(`Welcome, ${firstName(player)}! You're checked in.`, 'good', {
-        label: 'Undo',
-        run: () =>
-          void attempt(async () => {
-            await api.undoCheckIn(player.id);
-            notify(`${firstName(player)} is no longer checked in`);
-          }),
-      });
+      notify(`Welcome, ${firstName(player)}! You're checked in.`, 'good', [
+        { label: 'Change for today', run: () => setChanging(player) },
+        {
+          label: 'Undo',
+          run: () =>
+            void attempt(async () => {
+              await api.undoCheckIn(player.id);
+              notify(`${firstName(player)} is no longer checked in`);
+            }),
+        },
+      ]);
     });
   };
 
@@ -231,6 +236,11 @@ export function CheckIn({ state }: { state: ClubState }) {
                 .map((p) => (
                   <button key={p.id} type="button" className="here-row" onClick={() => setLeaving(p)}>
                     <span className="name">{p.name}</span>
+                    {todays.has(p.id) && (
+                      <span className="today-tag" title={`Today: ${describeChange(todays.get(p.id)!, p)}`}>
+                        Changed today
+                      </span>
+                    )}
                     <span className="out">Leaving?</span>
                     <Grade player={p} />
                   </button>
@@ -240,7 +250,17 @@ export function CheckIn({ state }: { state: ClubState }) {
         </div>
       </aside>
 
-      {leaving && <LeaveDialog player={leaving} onClose={() => setLeaving(null)} />}
+      {leaving && (
+        <LeaveDialog
+          player={leaving}
+          onClose={() => setLeaving(null)}
+          onChangeForToday={() => {
+            setChanging(leaving);
+            setLeaving(null);
+          }}
+        />
+      )}
+      {changing && <ChangeForToday player={byId.get(changing.id) ?? changing} change={todays.get(changing.id)} onClose={() => setChanging(null)} />}
       {telling && <TellUs players={state.players.filter((p) => p.active).sort(byName)} onClose={() => setTelling(false)} />}
       {adding && (
         <AddYourself
@@ -274,7 +294,7 @@ function RoundCard({ state }: { state: ClubState }) {
   );
 }
 
-function LeaveDialog({ player, onClose }: { player: StoredPlayer; onClose: () => void }) {
+function LeaveDialog({ player, onClose, onChangeForToday }: { player: StoredPlayer; onClose: () => void; onChangeForToday: () => void }) {
   const [comment, setComment] = useState('');
   const leave = async (feedback?: Feedback) => {
     await attempt(async () => {
@@ -309,11 +329,127 @@ function LeaveDialog({ player, onClose }: { player: StoredPlayer; onClose: () =>
         />
       </label>
       <div className="dialog-actions">
+        <button type="button" className="btn ghost leave-change" onClick={onChangeForToday}>
+          Staying, but change something for today
+        </button>
         <button type="button" className="btn ghost" onClick={onClose}>
           I'm staying
         </button>
         <button type="button" className="btn" onClick={() => void leave()}>
           Just check me out
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+const STYLES: [GameStyle, string][] = [
+  ['competitive', 'Hard-fought'],
+  ['social', 'Relaxed'],
+  ['either', 'Either is fine'],
+];
+const FORMATS: [PlayerPreferences['doublesFormat'], string][] = [
+  ['any', 'Any doubles'],
+  ['mixed', 'Mixed'],
+  ['same-gender', "Men's or ladies'"],
+];
+
+/** A change for today in a few words: "relaxed games, no singles". */
+function describeChange(change: Partial<PlayerPreferences>, player: StoredPlayer): string {
+  const parts: string[] = [];
+  if (change.gameStyle) parts.push({ competitive: 'hard-fought games', social: 'relaxed games', either: 'any games' }[change.gameStyle]);
+  if (change.playWithStronger !== undefined) parts.push(change.playWithStronger ? 'happy to play stronger players' : 'not with stronger players');
+  if (change.playWithWeaker !== undefined) parts.push(change.playWithWeaker ? 'happy to play newer players' : 'not with newer players');
+  if (change.singles !== undefined) parts.push(change.singles ? 'singles if a court is free' : 'no singles');
+  if (change.doublesFormat) parts.push({ any: 'any doubles', mixed: 'mixed doubles', 'same-gender': "men's or ladies' doubles" }[change.doublesFormat]);
+  return parts.join(', ') || `as ${firstName(player)} usually likes`;
+}
+
+/** "Change for today": something different for this session only. Their profile stays as it is. */
+function ChangeForToday({ player, change, onClose }: { player: StoredPlayer; change: Partial<PlayerPreferences> | undefined; onClose: () => void }) {
+  const usual = player.preferences;
+  const [prefs, setPrefs] = useState<PlayerPreferences>({ ...usual, ...change });
+  const set = <K extends keyof PlayerPreferences>(key: K, value: PlayerPreferences[K]) => setPrefs((now) => ({ ...now, [key]: value }));
+  const differs = (Object.keys(usual) as (keyof PlayerPreferences)[]).filter((key) => prefs[key] !== usual[key]);
+  const usually = (key: keyof PlayerPreferences, text: string) =>
+    differs.includes(key) ? <em className="usually">usually {text}</em> : null;
+
+  const save = () =>
+    attempt(async () => {
+      const different = Object.fromEntries(differs.map((key) => [key, prefs[key]])) as Partial<PlayerPreferences>;
+      await api.changeForToday(player.id, differs.length > 0 ? different : null);
+      notify(
+        differs.length > 0
+          ? `Got it, ${firstName(player)}: ${describeChange(different, player)}, just for today.`
+          : `Back to your usual, ${firstName(player)}.`,
+        'good',
+      );
+      onClose();
+    });
+
+  return (
+    <Modal onClose={onClose}>
+      <h2>Anything different today, {firstName(player)}?</h2>
+      <p>Just for today's games. Next time you're back to your usual.</p>
+
+      <div className="field">
+        <span>The games you'd like today {usually('gameStyle', STYLES.find(([v]) => v === usual.gameStyle)![1].toLowerCase())}</span>
+        <div className="toggle-row">
+          {STYLES.map(([value, label]) => (
+            <button key={value} type="button" className={`toggle ${prefs.gameStyle === value ? 'on' : ''}`} onClick={() => set('gameStyle', value)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="field">
+        <span>
+          Happy to play today{' '}
+          {usually('playWithStronger', usual.playWithStronger ? 'with stronger players' : 'not with stronger players') ??
+            usually('playWithWeaker', usual.playWithWeaker ? 'with newer players' : 'not with newer players')}
+        </span>
+        <div className="toggle-row">
+          <button type="button" className={`toggle ${prefs.playWithStronger ? 'on' : ''}`} onClick={() => set('playWithStronger', !prefs.playWithStronger)}>
+            with stronger players
+          </button>
+          <button type="button" className={`toggle ${prefs.playWithWeaker ? 'on' : ''}`} onClick={() => set('playWithWeaker', !prefs.playWithWeaker)}>
+            with newer players
+          </button>
+        </div>
+      </div>
+
+      <div className="field">
+        <span>Singles if a court is free {usually('singles', usual.singles ? 'yes' : 'no')}</span>
+        <div className="toggle-row">
+          <button type="button" className={`toggle ${prefs.singles ? 'on' : ''}`} onClick={() => set('singles', true)}>
+            Yes
+          </button>
+          <button type="button" className={`toggle ${!prefs.singles ? 'on' : ''}`} onClick={() => set('singles', false)}>
+            No singles today
+          </button>
+        </div>
+      </div>
+
+      {player.gender && (
+        <div className="field">
+          <span>Doubles today {usually('doublesFormat', FORMATS.find(([v]) => v === usual.doublesFormat)![1].toLowerCase())}</span>
+          <div className="toggle-row">
+            {FORMATS.map(([value, label]) => (
+              <button key={value} type="button" className={`toggle ${prefs.doublesFormat === value ? 'on' : ''}`} onClick={() => set('doublesFormat', value)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="dialog-actions">
+        <button type="button" className="btn ghost" onClick={onClose}>
+          Cancel
+        </button>
+        <button type="button" className="btn primary" disabled={differs.length === 0 && !change} onClick={() => void save()}>
+          {differs.length === 0 && change ? 'Back to my usual' : 'Save for today'}
         </button>
       </div>
     </Modal>

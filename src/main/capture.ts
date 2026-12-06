@@ -226,20 +226,30 @@ export async function runCapture(
     run(`document.querySelector('[data-letter="${letter}"] .result:not(.here)')?.click()`),
   );
   await shot(main, '01b-checkin-tapped', 250);
-  await click('.toast-action');
+  await click('.toast-action', 1); // Undo
   await shot(main, '01c-checkin-undone');
   await type('.search', 'b');
   await shot(main, '02-checkin-search');
   await type('.search', 'Zara');
   await click('.prompt .btn');
+  // The four questions: over 5 years, lower-grade competition, weekly, pace and placement.
+  for (const answer of [2, 4, 8, 12]) await click('.dialog .question .choice', answer);
+  await shot(main, '03-add-yourself');
+  await run(`document.querySelector('.starting-grade').scrollIntoView({ block: 'center' })`);
   await click('.dialog .toggle-row .toggle', 0); // woman
   await click('.dialog .field-pair .field:nth-child(2) .toggle', 0); // mixed: yes
-  await shot(main, '03-add-yourself');
+  await shot(main, '03a-add-yourself-grade');
   await escape();
   await type('.search', '');
   await click('.here-row', 2);
   await shot(main, '04-leaving');
-  await escape();
+  // Staying, but relaxed games and no singles today.
+  await click('.dialog .leave-change');
+  await click('.dialog .toggle-row .toggle', 1);
+  await click('.dialog .toggle-row .toggle', 6);
+  await shot(main, '04a-change-for-today');
+  await click('.dialog .btn.primary');
+  await shot(main, '04b-changed-for-today', 300);
 
   // Organiser desk: tap to select, swap, lock, then drag players and matches
   await go('desk');

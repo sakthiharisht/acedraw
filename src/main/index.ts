@@ -194,6 +194,7 @@ async function start(): Promise<void> {
     checkIn: (id) => club.checkIn(id),
     checkOut: (id, feedback, comment) => club.checkOut(id, feedback, comment),
     undoCheckIn: (id) => club.undoCheckIn(id),
+    changeForToday: (id, preferences) => club.changeForToday(id, preferences),
     leaveComment: (id, comment) => {
       club.leaveComment(id, comment);
       void readComments();

@@ -79,6 +79,15 @@ interface DraftState {
 /** How many of the organiser's changes Undo can take back. */
 const UNDO_STEPS = 30;
 
+/** What "Change for today" can set, and to what. */
+const PREFERENCE_VALUES: { [K in keyof PlayerPreferences]: readonly PlayerPreferences[K][] } = {
+  playWithStronger: [true, false],
+  playWithWeaker: [true, false],
+  gameStyle: ['competitive', 'social', 'either'],
+  singles: [true, false],
+  doublesFormat: ['any', 'mixed', 'same-gender'],
+};
+
 type Listener = () => void;
 
 /**
@@ -142,6 +151,7 @@ export class ClubService {
       courts,
       current: session ? (this.repo.latestRound(session.id) ?? null) : null,
       draft: this.draft ? toDraft(this.draft, this.undoStack.at(-1)?.change ?? null) : null,
+      changesForToday: session ? [...this.repo.dayPreferences(session.id)].map(([playerId, preferences]) => ({ playerId, preferences })) : [],
       sessionType,
       sessionTypes: this.repo.listSessionTypes(),
       roundMinutes: sessionType.roundMinutes,
@@ -437,6 +447,28 @@ export class ClubService {
     if (!player || !player.active) throw new Error('That player is not on the club list');
     const session = this.ensureSession();
     this.repo.checkIn(session.id, playerId, this.iso());
+    this.refreshDraft();
+    this.changed();
+  }
+
+  /**
+   * "Change for today": what a player who is here wants different this
+   * session, such as relaxed games or no singles. Their profile stays as it
+   * is, and null goes back to it.
+   */
+  changeForToday(playerId: PlayerId, preferences: Partial<PlayerPreferences> | null): void {
+    const player = this.repo.getPlayer(playerId);
+    const session = this.repo.openSession();
+    if (!player || !session || !this.repo.presentPlayerIds(session.id).includes(playerId)) {
+      throw new Error('Check in first, then change what you want for today');
+    }
+    const different: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(preferences ?? {})) {
+      const allowed = PREFERENCE_VALUES[key as keyof PlayerPreferences] as readonly unknown[] | undefined;
+      if (!allowed?.includes(value)) throw new Error("That isn't something you can change for today");
+      if (player.preferences[key as keyof PlayerPreferences] !== value) different[key] = value;
+    }
+    this.repo.setDayPreferences(session.id, playerId, different as Partial<PlayerPreferences>, this.iso());
     this.refreshDraft();
     this.changed();
   }
@@ -855,8 +887,13 @@ export class ClubService {
   private drawInput(): DrawInput {
     const session = this.repo.openSession();
     const present = new Set(session ? this.repo.presentPlayerIds(session.id) : []);
+    // Anyone who changed what they want for today is drawn that way.
+    const today = this.repo.dayPreferences(session?.id);
     return {
-      players: this.repo.listPlayers().filter((p) => present.has(p.id)),
+      players: this.repo
+        .listPlayers()
+        .filter((p) => present.has(p.id))
+        .map((p) => (today.has(p.id) ? { ...p, preferences: { ...p.preferences, ...today.get(p.id) } } : p)),
       courts: this.repo.listCourts().filter((c) => c.available).map((c) => ({ id: c.id, name: c.name })),
       history: this.repo.history(session?.id, this.today(), DEFAULT_CONFIG.lookbackDays),
       requests: this.repo.requests(session?.id),

@@ -18,10 +18,12 @@ import {
   type SessionTime,
   type SessionType,
   type SessionTypeChanges,
+  type StartingAnswers,
   type StoredCourt,
   type StoredPlayer,
   type Suggestion,
 } from '../../shared/types';
+import { isStartingAnswers, startingLevel } from '../../shared/rating';
 import { transaction } from './database';
 
 type Row = Record<string, unknown>;
@@ -48,18 +50,19 @@ export class ClubRepo {
     const name = input.name.trim();
     if (!name) throw new Error('A player needs a name');
     if (input.level !== undefined && !(input.level >= 1 && input.level <= 9)) throw new Error('Grades run from C3 to A1');
+    if (input.answers !== undefined && !isStartingAnswers(input.answers)) throw new Error('Answer all four questions about your tennis');
     const id = randomUUID();
     const prefs = input.preferences ?? {};
     this.db
       .prepare(
         `INSERT INTO players (id, name, level, provisional, gender, play_with_stronger, play_with_weaker,
-           game_style, singles, doubles_format, wtn_doubles, notes, junior, created_at, updated_at)
-         VALUES (:id, :name, :level, :provisional, :gender, :stronger, :weaker, :style, :singles, :format, :wtn, :notes, :junior, :now, :now)`,
+           game_style, singles, doubles_format, wtn_doubles, notes, junior, starting_answers, created_at, updated_at)
+         VALUES (:id, :name, :level, :provisional, :gender, :stronger, :weaker, :style, :singles, :format, :wtn, :notes, :junior, :answers, :now, :now)`,
       )
       .run({
         id,
         name,
-        level: input.level ?? SELF_RATING_LEVEL[input.selfRating],
+        level: input.level ?? (input.answers ? startingLevel(input.answers) : SELF_RATING_LEVEL[input.selfRating]),
         provisional: bit(input.level === undefined),
         gender: input.gender ?? null,
         stronger: bit(prefs.playWithStronger ?? true),
@@ -70,6 +73,7 @@ export class ClubRepo {
         wtn: input.wtnDoubles ?? null,
         notes: input.notes?.trim() ?? '',
         junior: bit(input.junior ?? false),
+        answers: input.answers ? JSON.stringify(input.answers) : null,
         now,
       });
     return this.getPlayer(id)!;
@@ -274,6 +278,26 @@ export class ClubRepo {
     if (used) return false;
     this.db.prepare('DELETE FROM attendance WHERE session_id = ? AND player_id = ?').run(sessionId, playerId);
     return true;
+  }
+
+  /** What players want different this session, as stored: only what differs from their profiles. */
+  dayPreferences(sessionId: string | undefined): Map<PlayerId, Partial<PlayerPreferences>> {
+    const rows = this.db.prepare('SELECT player_id, preferences FROM day_preferences WHERE session_id = ?').all(sessionId ?? '') as Row[];
+    return new Map(rows.map((r) => [r.player_id as string, JSON.parse(r.preferences as string) as Partial<PlayerPreferences>]));
+  }
+
+  /** Sets what a player wants different this session; empty or null clears it. */
+  setDayPreferences(sessionId: string, playerId: PlayerId, preferences: Partial<PlayerPreferences> | null, now: string): void {
+    if (!preferences || Object.keys(preferences).length === 0) {
+      this.db.prepare('DELETE FROM day_preferences WHERE session_id = ? AND player_id = ?').run(sessionId, playerId);
+      return;
+    }
+    this.db
+      .prepare(
+        `INSERT INTO day_preferences (session_id, player_id, preferences, updated_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT (session_id, player_id) DO UPDATE SET preferences = excluded.preferences, updated_at = excluded.updated_at`,
+      )
+      .run(sessionId, playerId, JSON.stringify(preferences), now);
   }
 
   presentPlayerIds(sessionId: string): PlayerId[] {
@@ -773,7 +797,18 @@ function toPlayer(r: Row): StoredPlayer {
     junior: r.junior === 1,
     active: r.active === 1,
     createdAt: r.created_at as string,
+    startingAnswers: readAnswers(r.starting_answers),
   };
+}
+
+function readAnswers(json: unknown): StartingAnswers | null {
+  if (typeof json !== 'string') return null;
+  try {
+    const answers: unknown = JSON.parse(json);
+    return isStartingAnswers(answers) ? answers : null;
+  } catch {
+    return null;
+  }
 }
 
 function toSuggestion(r: Row): Suggestion {

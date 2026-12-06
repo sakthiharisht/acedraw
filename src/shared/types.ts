@@ -46,7 +46,8 @@ export interface AiStatus {
 
 /** What the assistant made of a new player's words. Anything they didn't say is left out. */
 export interface ProfileGuess {
-  selfRating?: SelfRating;
+  /** Answers to the starting questions that their words make clear. */
+  answers?: Partial<StartingAnswers>;
   mixed?: boolean;
   playWithStronger?: boolean;
   playWithWeaker?: boolean;
@@ -63,6 +64,20 @@ export interface NoteReading {
 }
 export type SelfRating = 'A' | 'B' | 'C';
 
+/** A new player's answers to the four starting questions; they set the starting grade (see shared/rating). */
+export interface StartingAnswers {
+  years: 'under-1' | '1-5' | 'over-5';
+  competition: 'none' | 'lower' | 'middle' | 'top';
+  often: 'rarely' | 'weekly' | 'more';
+  rally: 'learning' | 'steady' | 'strong' | 'advanced';
+}
+
+/** What a player wants different for one session ("Change for today"): only what differs from their profile. */
+export interface TodayChange {
+  playerId: PlayerId;
+  preferences: Partial<PlayerPreferences>;
+}
+
 /** A player as the club keeps them. */
 export interface StoredPlayer extends Player {
   /** True until an organiser confirms the rating. */
@@ -73,12 +88,16 @@ export interface StoredPlayer extends Player {
   junior: boolean;
   active: boolean;
   createdAt: string;
+  /** What they answered when they added themselves, if they did. */
+  startingAnswers: StartingAnswers | null;
 }
 
 export interface NewPlayer {
   name: string;
-  /** New players rate themselves A, B or C; organisers refine it later. */
+  /** A, B or C. Used for the starting grade when there are no answers or exact grade. */
   selfRating: SelfRating;
+  /** A new player's answers to the starting questions, which set their starting grade. */
+  answers?: StartingAnswers;
   /** A grade set by an organiser (A1 = 9 to C3 = 1). The player starts confirmed. */
   level?: number;
   gender?: Player['gender'];
@@ -285,6 +304,8 @@ export interface ClubState {
   /** The round on court now, or the last one if the bell has rung. */
   current: PublishedRound | null;
   draft: Draft | null;
+  /** Players here today who want something different this session. */
+  changesForToday: TodayChange[];
   /** The open session's kind, or the kind the next session would be if someone checked in now. */
   sessionType: SessionType;
   sessionTypes: SessionType[];

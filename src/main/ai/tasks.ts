@@ -4,7 +4,8 @@
  * Names and courts are matched here, not by the model.
  */
 import type { CourtId, PlayerId, PlayerPreferences } from '../../engine';
-import type { NewRule, NoteReading, ProfileGuess } from '../../shared/types';
+import { STARTING_QUESTIONS } from '../../shared/rating';
+import type { NewRule, NoteReading, ProfileGuess, StartingAnswers } from '../../shared/types';
 import type { AiTask } from './assistant';
 
 const nullable = (schema: object) => ({ anyOf: [schema, { type: 'null' }] });
@@ -14,7 +15,17 @@ const nullable = (schema: object) => ({ anyOf: [schema, { type: 'null' }] });
 const PROFILE_SCHEMA = {
   type: 'object',
   properties: {
-    selfRating: nullable({ type: 'string', enum: ['A', 'B', 'C'] }),
+    // Each starting question comes with the player's own words that answer it: quoting first keeps a small model from inventing answers.
+    ...Object.fromEntries(
+      STARTING_QUESTIONS.map((q) => [
+        q.key,
+        {
+          type: 'object',
+          properties: { words: { type: 'string' }, answer: nullable({ type: 'string', enum: q.options.map((o) => o.value) }) },
+          required: ['words', 'answer'],
+        },
+      ]),
+    ),
     playWithStronger: nullable({ type: 'boolean' }),
     playWithWeaker: nullable({ type: 'boolean' }),
     gameStyle: nullable({ type: 'string', enum: ['competitive', 'social', 'either'] }),
@@ -22,20 +33,24 @@ const PROFILE_SCHEMA = {
     doublesFormat: nullable({ type: 'string', enum: ['any', 'mixed', 'same-gender'] }),
     note: { type: 'string' },
   },
-  required: ['selfRating', 'playWithStronger', 'playWithWeaker', 'gameStyle', 'singles', 'doublesFormat', 'note'],
+  required: [...STARTING_QUESTIONS.map((q) => q.key), 'playWithStronger', 'playWithWeaker', 'gameStyle', 'singles', 'doublesFormat', 'note'],
 };
 
 const PROFILE_SYSTEM = `You help a new member of a tennis club sign up for social doubles. Read what they say about their tennis and fill in their profile.
 Answer with JSON only. Use null for anything they don't say. Never guess: the player checks every answer.
-selfRating: only if they say how good they are or how much they play. A = strong player now, plays competitively or interclub. B = regular, solid club player. C = beginner, learning, or getting back after a long break. Exercise or fun alone says nothing about level.
+years, competition, often and rally: for each, words = their own words that answer it, copied exactly, or "" if they say nothing about it; answer = null when words is "". The same words can answer several: "total beginner" answers years, competition and rally; "back after a knee op" answers often; "played interclub years ago" answers years and competition.
+years: how long they have played. under-1 = less than a year, or a total beginner; 1-5 = one to five years; over-5 = more than five years, or anything they did years ago or at school.
+competition: the highest competition they have played. none = never, or a total beginner; lower = club tournaments, or interclub with no grade given; middle = mid-grade interclub, such as division 2 or 3; top = premier or top-grade interclub, representative or higher.
+often: how often they play now. rarely = rarely, or getting back after a break or injury; weekly = about once a week; more = two or more times a week.
+rally: how they hit or rally. learning = still learning to keep the ball going, or a total beginner; steady = steady at an easy pace; strong = pace or placement; advanced = pace, spin and control together.
+Exercise, fun or an injury alone says nothing about these four.
 playWithStronger / playWithWeaker: whether they're happy to share a court with stronger or weaker (newer) players. Happy to play anyone, or don't mind who with, means true for both.
 gameStyle: competitive = wants hard-fought games; social = relaxed games for fun or exercise; either = says they don't mind.
 singles: only if they mention singles.
 doublesFormat: mixed = wants mixed doubles; same-gender = wants men's or women's doubles only; any = says they don't mind the format.
 note: anything else the organisers should know for the draw, such as an injury or a partner they come with, in a few plain words; "" if nothing.`;
 
-interface ProfileAnswer {
-  selfRating: 'A' | 'B' | 'C' | null;
+interface ProfileAnswer extends Partial<Record<keyof StartingAnswers, { words?: string; answer?: string | null } | null>> {
   playWithStronger: boolean | null;
   playWithWeaker: boolean | null;
   gameStyle: 'competitive' | 'social' | 'either' | null;
@@ -52,7 +67,14 @@ export function profileTask(words: string): AiTask<ProfileGuess> {
     read: (answer) => {
       const a = answer as ProfileAnswer;
       const guess: ProfileGuess = {};
-      if (a.selfRating === 'A' || a.selfRating === 'B' || a.selfRating === 'C') guess.selfRating = a.selfRating;
+      const answers: Record<string, string> = {};
+      for (const q of STARTING_QUESTIONS) {
+        // An answer counts only with the words it came from.
+        const said = a[q.key];
+        const option = q.options.find((o) => o.value === said?.answer);
+        if (option && said?.words?.trim()) answers[q.key] = option.value;
+      }
+      if (Object.keys(answers).length > 0) guess.answers = answers as Partial<StartingAnswers>;
       if (typeof a.playWithStronger === 'boolean') guess.playWithStronger = a.playWithStronger;
       if (typeof a.playWithWeaker === 'boolean') guess.playWithWeaker = a.playWithWeaker;
       if (a.gameStyle === 'competitive' || a.gameStyle === 'social' || a.gameStyle === 'either') guess.gameStyle = a.gameStyle;

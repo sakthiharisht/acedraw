@@ -2,6 +2,7 @@ import { mkdtempSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { startingLevel } from '../shared/rating';
 import { ClubService, logoType } from './club';
 import { openDatabase } from './db/database';
 import { ClubRepo } from './db/repo';
@@ -645,6 +646,56 @@ describe('a player at a glance', () => {
     expect(profile.usualCompany).toBeGreaterThan(0);
     expect(profile.partners.reduce((n, p) => n + p.times, 0)).toBe(2);
     expect(profile.comments.map((c) => c.comment)).toEqual(['Lovely games']);
+  });
+});
+
+describe('new players and changes for today', () => {
+  it('starts a new player at the grade their answers give, for an organiser to confirm', () => {
+    const { club } = setup();
+    const answers = { years: 'over-5', competition: 'middle', often: 'weekly', rally: 'strong' } as const;
+    const ann = club.addPlayer({ name: 'Ann Lee', selfRating: 'B', answers }, true);
+    expect(ann).toMatchObject({ level: startingLevel(answers), provisional: true, startingAnswers: answers });
+    expect(ann.level).toBe(7);
+    expect(() => club.addPlayer({ name: 'Bo Ng', selfRating: 'B', answers: { ...answers, rally: 'brilliant' } as never }, true)).toThrow(/four questions/);
+    // Without answers, the A, B or C still works.
+    expect(club.addPlayer({ name: 'Cy Ra', selfRating: 'C' }, false)).toMatchObject({ level: 2, startingAnswers: null });
+  });
+
+  it('draws a player the way they asked for today, and goes back to their usual next session', () => {
+    const { club, repo } = setup();
+    // Six players: one doubles court, and singles for the other two if two are willing.
+    const players = addPlayers(club, 6);
+    players.forEach((p, i) => club.updatePlayer(p.id, { preferences: { singles: i < 2 } }));
+    const ann = players[0]!.id;
+    club.makeDraft();
+    const singles = () => club.getState().draft!.courts.find((c) => c.kind === 'singles');
+    expect(singles()!.teams.flat().sort()).toEqual([ann, players[1]!.id].sort());
+
+    club.changeForToday(ann, { singles: false, gameStyle: 'social' });
+    expect(club.getState().changesForToday).toEqual([{ playerId: ann, preferences: { singles: false, gameStyle: 'social' } }]);
+    expect(singles()).toBeUndefined();
+    expect(repo.getPlayer(ann)!.preferences).toMatchObject({ singles: true, gameStyle: 'either' });
+
+    // Choosing what they usually want is no change at all.
+    club.changeForToday(ann, { singles: true, gameStyle: 'either' });
+    expect(club.getState().changesForToday).toEqual([]);
+    expect(singles()).toBeDefined();
+
+    club.changeForToday(ann, { singles: false });
+    club.endSession();
+    vi.setSystemTime(new Date('2026-12-15T18:00:00+13:00'));
+    club.checkIn(ann);
+    expect(club.getState().changesForToday).toEqual([]);
+  });
+
+  it('only takes changes for today from someone checked in, and only things they can change', () => {
+    const { club } = setup();
+    const [ann, bob] = addPlayers(club, 2);
+    club.checkOut(bob!.id);
+    expect(() => club.changeForToday(bob!.id, { singles: true })).toThrow(/Check in first/);
+    expect(() => club.changeForToday(ann!.id, { gameStyle: 'wild' } as never)).toThrow(/isn't something/);
+    expect(() => club.changeForToday(ann!.id, { level: 9 } as never)).toThrow(/isn't something/);
+    expect(club.getState().changesForToday).toEqual([]);
   });
 });
 

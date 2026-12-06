@@ -173,4 +173,17 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX comments_by_time ON comments(created_at);
   CREATE INDEX attendance_by_player ON attendance(player_id);
   `,
+  // What a player wants different for one session ("Change for today"), and a
+  // new player's answers to the starting questions (JSON).
+  `
+  CREATE TABLE day_preferences (
+    session_id TEXT NOT NULL REFERENCES sessions(id),
+    player_id TEXT NOT NULL REFERENCES players(id),
+    preferences TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (session_id, player_id)
+  );
+
+  ALTER TABLE players ADD COLUMN starting_answers TEXT;
+  `,
 ];

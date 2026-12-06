@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { DoublesFormat, GameStyle, PlayerPreferences } from '../../../engine/types';
+import { describeAnswers } from '../../../shared/rating';
 import type { ClubState, PlayerChanges, PlayerProfile, StoredPlayer } from '../../../shared/types';
 import { api } from '../api';
 import { Modal } from '../components/Modal';
@@ -307,7 +308,8 @@ function ProfileDialog({ player: p, state, onClose }: { player: StoredPlayer; st
           <dt>Grade</dt>
           <dd>
             {grade(p.level)}
-            {p.provisional ? ", their own rating, not confirmed yet" : ', confirmed'}
+            {p.provisional ? (p.startingAnswers ? ', from their answers when they joined, not confirmed yet' : ", their own rating, not confirmed yet") : ', confirmed'}
+            {p.startingAnswers && <div className="muted">Joined saying: {describeAnswers(p.startingAnswers).join(' · ')}</div>}
             {profile.gradeChanges.length > 0 && (
               <ul>
                 {profile.gradeChanges.map((g) => (

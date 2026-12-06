@@ -70,7 +70,7 @@ console.log(`Backup: ${backupFile}`);
 if (values.reset) {
   transaction(db, () => {
     for (const table of [
-      'suggestions', 'grade_changes', 'requests', 'court_pins', 'comments', 'sit_outs', 'match_players', 'matches', 'rounds', 'attendance', 'sessions', 'players',
+      'suggestions', 'grade_changes', 'requests', 'court_pins', 'comments', 'day_preferences', 'sit_outs', 'match_players', 'matches', 'rounds', 'attendance', 'sessions', 'players',
     ]) {
       db.exec(`DELETE FROM ${table}`);
     }
