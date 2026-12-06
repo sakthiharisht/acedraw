@@ -1,16 +1,17 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { DoublesFormat, GameStyle, PlayerPreferences } from '../../../engine/types';
-import type { ClubState, PlayerChanges, StoredPlayer } from '../../../shared/types';
+import type { ClubState, PlayerChanges, PlayerProfile, StoredPlayer } from '../../../shared/types';
 import { api } from '../api';
 import { Modal } from '../components/Modal';
 import { PlayerForm } from '../components/PlayerForm';
 import { attempt, notify } from '../components/toast';
-import { GRADES } from '../format';
+import { grade, GRADES, playersById } from '../format';
 
 /** The club list: organisers confirm grades and keep preferences up to date. */
 export function Players({ state }: { state: ClubState }) {
   const [filter, setFilter] = useState('');
   const [show, setShow] = useState<'all' | 'here' | 'new' | 'archived'>('all');
+  const [profileOf, setProfileOf] = useState<StoredPlayer | null>(null);
   const present = useMemo(() => new Set(state.present), [state.present]);
 
   const list = state.players.filter((p) => {
@@ -81,21 +82,22 @@ export function Players({ state }: { state: ClubState }) {
             <th style={{ width: 130 }} title="Would they like mixed doubles?">Mixed?</th>
             <th style={{ width: 76 }}>WTN</th>
             <th>Notes</th>
-            <th style={{ width: 90 }} />
+            <th style={{ width: 170 }} />
           </tr>
         </thead>
         <tbody>
           {list.map((p) => (
-            <Row key={p.id} player={p} here={present.has(p.id)} />
+            <Row key={p.id} player={p} here={present.has(p.id)} onProfile={() => setProfileOf(p)} />
           ))}
         </tbody>
       </table>
       {list.length === 0 && <div className="empty">No players match.</div>}
+      {profileOf && <ProfileDialog player={profileOf} state={state} onClose={() => setProfileOf(null)} />}
     </div>
   );
 }
 
-function Row({ player: p, here }: { player: StoredPlayer; here: boolean }) {
+function Row({ player: p, here, onProfile }: { player: StoredPlayer; here: boolean; onProfile: () => void }) {
   const save = (changes: PlayerChanges) => void attempt(() => api.updatePlayer(p.id, changes));
   const pref = (changes: Partial<PlayerPreferences>) => save({ preferences: changes });
 
@@ -171,7 +173,10 @@ function Row({ player: p, here }: { player: StoredPlayer; here: boolean }) {
       <td>
         <BlurInput value={p.notes} placeholder="Add a note" onSave={(notes) => save({ notes })} />
       </td>
-      <td>
+      <td className="row-actions">
+        <button type="button" className="btn small ghost" onClick={onProfile}>
+          Profile
+        </button>
         <button type="button" className="btn small ghost" onClick={() => save({ active: !p.active })}>
           {p.active ? 'Archive' : 'Restore'}
         </button>
@@ -252,5 +257,119 @@ function AddPlayer({ here }: { here: boolean }) {
         </Modal>
       )}
     </>
+  );
+}
+
+const FEEDBACK_WORDS = { 'too-easy': 'too easy', 'just-right': 'just right', 'too-hard': 'too hard' } as const;
+const times = (n: number) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
+const day = (date: string) => new Date(`${date}T12:00:00`).toLocaleDateString('en-NZ', { weekday: 'short', day: 'numeric', month: 'short' });
+
+/** A player at a glance, from the club's own records: nothing here is guessed. */
+function ProfileDialog({ player: p, state, onClose }: { player: StoredPlayer; state: ClubState; onClose: () => void }) {
+  const [profile, setProfile] = useState<PlayerProfile | null>(null);
+  const players = useMemo(() => playersById(state), [state]);
+  useEffect(() => {
+    void attempt(async () => setProfile(await api.playerProfile(p.id)));
+  }, [p.id]);
+
+  const prefs = p.preferences;
+  const likes = [
+    { competitive: 'Competitive games', social: 'Social games', either: "Doesn't mind competitive or social" }[prefs.gameStyle],
+    prefs.playWithStronger && prefs.playWithWeaker
+      ? 'happy to play anyone'
+      : [prefs.playWithStronger ? null : 'not with stronger players', prefs.playWithWeaker ? null : 'not with newer players'].filter(Boolean).join(', '),
+    prefs.singles ? 'plays singles when a court is free' : 'no singles',
+    { any: "doesn't mind mixed", mixed: 'wants mixed doubles', 'same-gender': "wants men's or women's doubles" }[prefs.doublesFormat],
+  ].join('; ');
+
+  return (
+    <Modal onClose={onClose}>
+      <h2>{p.name}</h2>
+      <p>At a glance, from the last six weeks.</p>
+      {!profile ? (
+        <div className="muted">Loading…</div>
+      ) : (
+        <dl className="profile">
+          <dt>Grade</dt>
+          <dd>
+            {grade(p.level)}
+            {p.provisional ? ", their own rating, not confirmed yet" : ', confirmed'}
+            {profile.gradeChanges.length > 0 && (
+              <ul>
+                {profile.gradeChanges.map((g) => (
+                  <li key={g.changedAt}>
+                    {day(g.changedAt.slice(0, 10))}: {grade(g.from)} to {grade(g.to)}. <span className="muted">{g.reason}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </dd>
+
+          <dt>Comes</dt>
+          <dd>
+            {profile.sessionsAttended === 0
+              ? 'Not in the last six weeks.'
+              : `${profile.sessionsAttended} of the last ${profile.sessionsHeld} sessions${profile.usualDays.length > 0 ? `, mostly on ${profile.usualDays.map((d) => `${d}s`).join(' and ')}` : ''}.`}
+            {profile.lastSeen && ` Last here ${day(profile.lastSeen)}.`}
+          </dd>
+
+          {profile.usualCompany !== null && (
+            <>
+              <dt>Plays with</dt>
+              <dd>
+                Usually {grade(profile.usualCompany)} players.
+                {profile.partners.length > 0 &&
+                  ` Partnered ${profile.partners.map((x) => `${players.get(x.playerId)?.name ?? 'a former member'} ${times(x.times)}`).join(', ')}.`}
+              </dd>
+            </>
+          )}
+
+          {profile.sessionsAttended > 0 && (
+            <>
+              <dt>Their games</dt>
+              <dd>
+                {Object.values(profile.feedback).every((n) => n === 0)
+                  ? "Hasn't said how their games were."
+                  : (Object.keys(FEEDBACK_WORDS) as (keyof typeof FEEDBACK_WORDS)[])
+                      .filter((f) => profile.feedback[f] > 0)
+                      .map((f) => `${FEEDBACK_WORDS[f]} ${times(profile.feedback[f])}`)
+                      .join(', ')
+                      .replace(/^./, (c) => c.toUpperCase())}
+              </dd>
+            </>
+          )}
+
+          <dt>Likes</dt>
+          <dd>{likes}.</dd>
+
+          {profile.comments.length > 0 && (
+            <>
+              <dt>Said</dt>
+              <dd>
+                <ul>
+                  {profile.comments.map((c, i) => (
+                    <li key={i}>
+                      {day(c.date)}: &ldquo;{c.comment}&rdquo;
+                    </li>
+                  ))}
+                </ul>
+              </dd>
+            </>
+          )}
+
+          {p.notes && (
+            <>
+              <dt>Notes</dt>
+              <dd>{p.notes}</dd>
+            </>
+          )}
+        </dl>
+      )}
+      <div className="dialog-actions">
+        <button type="button" className="btn primary" onClick={onClose}>
+          Close
+        </button>
+      </div>
+    </Modal>
   );
 }

@@ -21,6 +21,7 @@ import type {
   NewPlayer,
   NewRule,
   PlayerChanges,
+  PlayerProfile,
   PublishedRound,
   StoredPlayer,
   Theme,
@@ -441,6 +442,65 @@ export class ClubService {
       if (added > 0) this.changed();
     }
     return added;
+  }
+
+  /** A player at a glance: how often they come, how their games feel, who they play with. */
+  playerProfile(playerId: PlayerId): PlayerProfile {
+    if (!this.repo.getPlayer(playerId)) throw new Error('That player is not on the club list');
+    const since = new Date(this.clock.now().getTime() - REVIEW_DAYS * DAY_MS).toISOString();
+    const attended = this.repo.attendanceSince(playerId, since);
+    const feedback: Record<Feedback, number> = { 'too-easy': 0, 'just-right': 0, 'too-hard': 0 };
+    for (const a of attended) if (a.feedback) feedback[a.feedback]++;
+
+    const dayCounts = new Map<string, number>();
+    for (const a of attended) {
+      const day = new Date(`${a.date}T12:00:00`).toLocaleDateString('en-NZ', { weekday: 'long' });
+      dayCounts.set(day, (dayCounts.get(day) ?? 0) + 1);
+    }
+    const usualDays = [...dayCounts]
+      .filter(([, n]) => n >= 2 && n >= attended.length / 4)
+      .sort((a, b) => b[1] - a[1])
+      .map(([day]) => day);
+
+    const levels = new Map(this.repo.listPlayers(true).map((p) => [p.id, p.level]));
+    const partners = new Map<PlayerId, number>();
+    let companyTotal = 0;
+    let companyCount = 0;
+    for (const night of this.repo.nightsSince(since)) {
+      for (const round of night.rounds) {
+        for (const teams of round.published) {
+          const mine = teams.find((t) => t.includes(playerId));
+          if (!mine) continue;
+          for (const id of teams.flat()) {
+            if (id === playerId) continue;
+            companyTotal += levels.get(id) ?? 0;
+            companyCount++;
+          }
+          for (const id of mine) if (id !== playerId) partners.set(id, (partners.get(id) ?? 0) + 1);
+        }
+      }
+    }
+
+    return {
+      playerId,
+      sessionsHeld: this.repo.sessionsHeldSince(since),
+      sessionsAttended: attended.length,
+      usualDays,
+      lastSeen: this.repo.lastSeen(playerId),
+      feedback,
+      usualCompany: companyCount > 0 ? companyTotal / companyCount : null,
+      partners: [...partners]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 3)
+        .map(([id, times]) => ({ playerId: id, times })),
+      gradeChanges: this.repo.gradeChanges(playerId),
+      comments: this.repo
+        .commentsSince(since)
+        .filter((c) => c.playerId === playerId)
+        .reverse()
+        .slice(0, 3)
+        .map(({ checkedOutAt: _, ...c }) => c),
+    };
   }
 
   /** Applies a suggestion: the new grade, confirmed, or the new preferences. */

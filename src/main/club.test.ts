@@ -492,3 +492,25 @@ describe('players\' comments', () => {
     expect(await club.readComments(async () => ({ singles: true }))).toBe(1);
   });
 });
+
+describe('a player at a glance', () => {
+  it('counts their sessions, feedback, company and partners', () => {
+    const { club } = setup();
+    const players = addPlayers(club, 8);
+    for (let night = 0; night < 2; night++) {
+      if (night > 0) for (const p of players) club.checkIn(p.id);
+      club.makeDraft(false);
+      club.publish();
+      club.startRound();
+      club.checkOut(players[0]!.id, 'just-right', night === 1 ? 'Lovely games' : undefined);
+      club.endSession();
+    }
+    const profile = club.playerProfile(players[0]!.id);
+    expect(profile).toMatchObject({ sessionsHeld: 2, sessionsAttended: 2, feedback: { 'just-right': 2, 'too-easy': 0, 'too-hard': 0 } });
+    expect(profile.usualDays).toEqual(['Tuesday']);
+    expect(profile.lastSeen).toBe('2026-12-08');
+    expect(profile.usualCompany).toBeGreaterThan(0);
+    expect(profile.partners.reduce((n, p) => n + p.times, 0)).toBe(2);
+    expect(profile.comments.map((c) => c.comment)).toEqual(['Lovely games']);
+  });
+});

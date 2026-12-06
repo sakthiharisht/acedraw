@@ -136,6 +136,7 @@ async function start(): Promise<void> {
     undoCheckIn: (id) => club.undoCheckIn(id),
     addPlayer: (input, checkIn) => club.addPlayer(input, checkIn),
     updatePlayer: (id, changes) => club.updatePlayer(id, changes),
+    playerProfile: (id) => club.playerProfile(id),
     addDemoPlayers: (count) => club.addDemoPlayers(count),
     setCourtAvailable: (id, available) => club.setCourtAvailable(id, available),
     makeDraft: (keepEdits) => club.makeDraft(keepEdits),

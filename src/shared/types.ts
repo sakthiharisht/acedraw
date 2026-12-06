@@ -162,6 +162,25 @@ export interface Suggestion {
   createdAt: string;
 }
 
+/** A player at a glance, from the club's own records over the last six weeks. */
+export interface PlayerProfile {
+  playerId: PlayerId;
+  sessionsHeld: number;
+  sessionsAttended: number;
+  /** The days they come most, most often first, e.g. "Tuesday". */
+  usualDays: string[];
+  /** The date they last came, YYYY-MM-DD, at any time. */
+  lastSeen: string | null;
+  feedback: Record<Feedback, number>;
+  /** Average level of the people they shared a court with. */
+  usualCompany: number | null;
+  /** Who they partnered most. */
+  partners: { playerId: PlayerId; times: number }[];
+  /** Most recent first. */
+  gradeChanges: { from: number; to: number; reason: string; changedAt: string }[];
+  comments: PlayerComment[];
+}
+
 /** Something a player said when they checked out. */
 export interface PlayerComment {
   playerId: PlayerId;

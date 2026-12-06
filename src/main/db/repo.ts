@@ -8,6 +8,7 @@ import {
   type NewPlayer,
   type NewRule,
   type PlayerComment,
+  type PlayerProfile,
   type PlayerChanges,
   type PublishedCourt,
   type PublishedRound,
@@ -472,6 +473,36 @@ export class ClubRepo {
         feedback.filter((f) => f.session_id === s.id).map((f) => [f.player_id as string, f.feedback as GameFeedback]),
       ),
     }));
+  }
+
+  /** The sessions a player came to since the given time, oldest first. */
+  attendanceSince(playerId: PlayerId, since: string): { date: string; feedback: Feedback | null }[] {
+    const rows = this.db
+      .prepare(
+        `SELECT s.date, a.feedback FROM attendance a JOIN sessions s ON s.id = a.session_id
+         WHERE a.player_id = ? AND s.started_at >= ? AND s.ended_at IS NOT NULL ORDER BY s.started_at`,
+      )
+      .all(playerId, since) as Row[];
+    return rows.map((r) => ({ date: r.date as string, feedback: (r.feedback as Feedback | null) ?? null }));
+  }
+
+  sessionsHeldSince(since: string): number {
+    const row = this.db.prepare('SELECT COUNT(*) AS n FROM sessions WHERE started_at >= ? AND ended_at IS NOT NULL').get(since) as { n: number };
+    return Number(row.n);
+  }
+
+  lastSeen(playerId: PlayerId): string | null {
+    const row = this.db
+      .prepare('SELECT MAX(s.date) AS date FROM attendance a JOIN sessions s ON s.id = a.session_id WHERE a.player_id = ?')
+      .get(playerId) as { date: string | null };
+    return row.date ?? null;
+  }
+
+  gradeChanges(playerId: PlayerId, limit = 5): PlayerProfile['gradeChanges'] {
+    const rows = this.db
+      .prepare('SELECT from_level, to_level, reason, changed_at FROM grade_changes WHERE player_id = ? ORDER BY changed_at DESC, rowid DESC LIMIT ?')
+      .all(playerId, limit) as Row[];
+    return rows.map((r) => ({ from: Number(r.from_level), to: Number(r.to_level), reason: r.reason as string, changedAt: r.changed_at as string }));
   }
 
   /** When each player's grade last changed. */

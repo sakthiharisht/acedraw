@@ -231,6 +231,16 @@ export async function runCapture(
     await click('.dialog .btn.ghost');
   }
 
+  // A player at a glance: one of the four from the quick sessions.
+  await go('players');
+  await wait(300);
+  const profileRow: number = await run(
+    `[...document.querySelectorAll('.roster tbody tr')].findIndex((tr) => tr.querySelector('.name-input')?.value === ${JSON.stringify(four[1]!.name)})`,
+  );
+  await click('.row-actions .btn', Math.max(0, profileRow) * 2);
+  if (await waitFor('.profile', 10)) await shot(main, '19b-profile');
+  await click('.dialog .btn.primary');
+
   club.setOrganiserPin('2468');
   await go('players');
   await shot(main, '20-pin');

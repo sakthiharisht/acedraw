@@ -1,5 +1,5 @@
 import type { CourtId, PlayerId } from '../engine/types';
-import type { AiStatus, ClubState, Feedback, NewPlayer, NewRule, NoteReading, PlayerChanges, ProfileGuess, StoredPlayer, Theme } from './types';
+import type { AiStatus, ClubState, Feedback, NewPlayer, NewRule, NoteReading, PlayerChanges, PlayerProfile, ProfileGuess, StoredPlayer, Theme } from './types';
 
 /** What the screens can ask the main process to do. Every call returns a promise. */
 // chooseClubLogo opens a dialog, so the main process implements it asynchronously.
@@ -12,6 +12,8 @@ export interface ClubActions {
   undoCheckIn(playerId: PlayerId): void;
   addPlayer(input: NewPlayer, checkIn: boolean): StoredPlayer;
   updatePlayer(id: PlayerId, changes: PlayerChanges): StoredPlayer;
+  /** A player at a glance, from the last six weeks. */
+  playerProfile(id: PlayerId): PlayerProfile;
   addDemoPlayers(count?: number): number;
   setCourtAvailable(courtId: CourtId, available: boolean): void;
   makeDraft(keepEdits?: boolean): void;
@@ -62,6 +64,7 @@ export const ACTION_NAMES: ActionName[] = [
   'undoCheckIn',
   'addPlayer',
   'updatePlayer',
+  'playerProfile',
   'addDemoPlayers',
   'setCourtAvailable',
   'makeDraft',
