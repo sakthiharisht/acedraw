@@ -4,6 +4,7 @@ import type {
   AttendanceReport,
   BoardKind,
   ClubState,
+  DrawReport,
   Feedback,
   NewPlayer,
   NewRule,
@@ -90,6 +91,8 @@ export interface ClubActions {
   makeDefaultSessionType(id: string): void;
   /** Who came and how often; dates are YYYY-MM-DD, both included. */
   attendanceReport(from: string, to: string, typeId: string | null): AttendanceReport;
+  /** How the draws went, against the brief's targets; dates are YYYY-MM-DD, both included. */
+  drawReport(from: string, to: string, typeId: string | null): DrawReport;
   /** Saves the report as a spreadsheet, asking where; true if saved. */
   saveAttendance(kind: 'check-ins' | 'players', from: string, to: string, typeId: string | null): boolean | Promise<boolean>;
   setOrganiserPin(pin: string, currentPin?: string): void;
@@ -147,6 +150,7 @@ export const ACTION_NAMES: ActionName[] = [
   'removeSessionType',
   'makeDefaultSessionType',
   'attendanceReport',
+  'drawReport',
   'saveAttendance',
   'setOrganiserPin',
   'verifyPin',

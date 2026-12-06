@@ -200,6 +200,9 @@ for (const [dayIndex, { date, junior, hour, minute }] of sessionDays.entries()) 
     for (const p of coming) repo.checkIn(session.id, p.id, time(arrives.get(p.id) === 1 ? 0 : 22));
 
     const played: Teams[] = [];
+    // The organiser publishes each draw a varying time after the bell: 45 seconds to about 3 minutes.
+    // Worked out from the session and round, not drawn at random, so the rest of the data stays the same.
+    let published = time(0);
     for (let round = 1; round <= roundsPerNight; round++) {
       const here: Player[] = coming.filter((p) => arrives.get(p.id)! <= round && leaves.get(p.id)! >= round);
       const draw = makeDraw({
@@ -208,8 +211,7 @@ for (const [dayIndex, { date, junior, hour, minute }] of sessionDays.entries()) 
         history: repo.history(session.id, date, 28),
         seed: Number(values.seed) * 1000 + dayIndex * 10 + round,
       });
-      const published = time((round - 1) * (roundMinutes + 2));
-      const endsAt = time((round - 1) * (roundMinutes + 2) + roundMinutes);
+      const endsAt = new Date(Date.parse(published) + roundMinutes * 60_000).toISOString();
       const roundId = repo.publishRound(
         session.id,
         {
@@ -223,6 +225,7 @@ for (const [dayIndex, { date, junior, hour, minute }] of sessionDays.entries()) 
         published,
       );
       repo.endRound(roundId, endsAt);
+      published = new Date(Date.parse(endsAt) + (45 + ((dayIndex * 37 + round * 53) % 140)) * 1000).toISOString();
       matches += draw.courts.length;
       played.push(...draw.courts.map((c) => c.teams));
     }

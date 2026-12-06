@@ -242,6 +242,49 @@ export interface PlayerComment {
   comment: string;
 }
 
+/**
+ * How the draws went over a stretch of time, measured against the targets in
+ * the product brief. Built from match history and check-out feedback.
+ */
+export interface DrawReport {
+  /** The first and last days covered, YYYY-MM-DD. */
+  from: string;
+  to: string;
+  typeId: string | null;
+  /** Finished sessions that somebody came to, oldest first. */
+  sessions: DrawSession[];
+}
+
+/** One session's draws. Counts are for the whole session. */
+export interface DrawSession {
+  id: string;
+  date: string;
+  typeId: string;
+  rounds: number;
+  /**
+   * Seconds from each bell to the next draw going up. Rounds the organiser
+   * ended by publishing early, and the first round, have no bell to time from.
+   */
+  bellToDraw: number[];
+  /** Changes the organiser made by hand before publishing. */
+  swaps: number;
+  /** Doubles teams, counting each round's teams. */
+  partnerships: number;
+  /** Partnerships that had already happened earlier in the same session. */
+  repeatPartners: number;
+  /** Partnerships that had also happened in the two weeks before this session. */
+  recentRepeats: number;
+  sitOuts: number;
+  /** Second (or later) sit-outs while someone here from the first round hadn't sat out yet. */
+  unfairSitOuts: number;
+  courts: number;
+  /** Courts where one side was 3.5 levels or more stronger (a red warning on the desk), on that night's grades. */
+  lopsidedCourts: number;
+  /** Times a player's next game after a lopsided one was lopsided too. */
+  poorInARow: number;
+  feedback: Record<Feedback, number>;
+}
+
 /** Who came, and how often, over a stretch of time. */
 export interface AttendanceReport {
   /** The first and last days covered, YYYY-MM-DD. */

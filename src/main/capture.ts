@@ -77,6 +77,21 @@ export async function runSeededCapture(club: ClubService, main: BrowserWindow, i
   })()`);
   await shot(main, '31a-reports-juniors', 1200);
 
+  // How the draws are going: the scorecard, a hover on one session, then every session.
+  await go('checkin');
+  await go('reports');
+  await wait(300);
+  await run(`document.querySelectorAll('.report-tab')[1].click()`);
+  await shot(main, '31b-draws', 1200);
+  const bar = await center('.just-right .column path', 12);
+  main.webContents.sendInputEvent({ type: 'mouseMove', x: bar.x, y: bar.y });
+  await shot(main, '31c-draws-hover', 400);
+  await run(`document.querySelector('.reports details')?.setAttribute('open', '')`);
+  await scrollTo('.table-scroll');
+  await shot(main, '31d-draws-sessions');
+  await scrollTo('.measured');
+  await shot(main, '31e-draws-measured');
+
   // Settings: kinds of session, and screens.
   await go('settings');
   await wait(400);

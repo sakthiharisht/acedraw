@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import type { AttendanceReport, ClubState, ReportPlayer, ReportSession, SessionType } from '../../../shared/types';
+import type { AttendanceReport, ClubState, DrawReport, DrawSession, ReportPlayer, ReportSession, SessionType } from '../../../shared/types';
 import { api } from '../api';
 import { attempt, notify } from '../components/toast';
 import { grade, playersById, shortDate } from '../format';
@@ -23,11 +23,15 @@ const daysBefore = (date: string, days: number) => new Date(Date.parse(`${date}T
 const weekday = (date: string) => new Date(`${date}T12:00:00`).toLocaleDateString('en-NZ', { weekday: 'long' });
 const times = (n: number) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
 
-/** Attendance: who comes, how often, and who has stopped coming. */
+type ReportKind = 'attendance' | 'draws';
+
+/** Attendance (who comes, how often, who has stopped coming) and how the draws are going against the brief's targets. */
 export function Reports({ state }: { state: ClubState }) {
+  const [kind, setKind] = useState<ReportKind>('attendance');
   const [period, setPeriod] = useState<PeriodKey>('3m');
   const [typeId, setTypeId] = useState<string | null>(null);
   const [report, setReport] = useState<AttendanceReport | null>(null);
+  const [draws, setDraws] = useState<DrawReport | null>(null);
   const [loading, setLoading] = useState(false);
 
   const to = today();
@@ -37,15 +41,16 @@ export function Reports({ state }: { state: ClubState }) {
   useEffect(() => {
     let live = true;
     setLoading(true);
-    void attempt(() => api.attendanceReport(from, to, typeId)).then((r) => {
-      if (live && r) setReport(r);
-      if (live) setLoading(false);
-    });
+    const load =
+      kind === 'draws'
+        ? attempt(() => api.drawReport(from, to, typeId)).then((r) => live && r && setDraws(r))
+        : attempt(() => api.attendanceReport(from, to, typeId)).then((r) => live && r && setReport(r));
+    void load.then(() => live && setLoading(false));
     return () => {
       live = false;
     };
     // A session ending changes the numbers, so reload when the session does.
-  }, [from, to, typeId, state.session?.id]);
+  }, [kind, from, to, typeId, state.session?.id]);
 
   const save = async (kind: 'check-ins' | 'players') => {
     const saved = await attempt(() => api.saveAttendance(kind, report?.sessions[0]?.date ?? from, to, typeId));
@@ -63,8 +68,19 @@ export function Reports({ state }: { state: ClubState }) {
 
   return (
     <div className="reports">
+      <div className="report-tabs" role="tablist" aria-label="Reports">
+        {(
+          [
+            ['attendance', 'Attendance'],
+            ['draws', 'How the draws are going'],
+          ] as const
+        ).map(([key, label]) => (
+          <button key={key} type="button" role="tab" aria-selected={kind === key} className={`report-tab ${kind === key ? 'on' : ''}`} onClick={() => setKind(key)}>
+            {label}
+          </button>
+        ))}
+      </div>
       <div className="reports-bar">
-        <h1>Attendance</h1>
         <div className="toggle-row">
           {PERIODS.map((p) => (
             <button key={p.key} type="button" className={`toggle ${period === p.key ? 'on' : ''}`} onClick={() => setPeriod(p.key)}>
@@ -83,15 +99,32 @@ export function Reports({ state }: { state: ClubState }) {
           </select>
         )}
         <span className="spacer" />
-        <button type="button" className="btn" disabled={!report || report.sessions.length === 0} onClick={() => void save('players')}>
-          Save player totals…
-        </button>
-        <button type="button" className="btn ghost" disabled={!report || report.sessions.length === 0} onClick={() => void save('check-ins')}>
-          Save every check-in…
-        </button>
+        {kind === 'attendance' && (
+          <>
+            <button type="button" className="btn" disabled={!report || report.sessions.length === 0} onClick={() => void save('players')}>
+              Save player totals…
+            </button>
+            <button type="button" className="btn ghost" disabled={!report || report.sessions.length === 0} onClick={() => void save('check-ins')}>
+              Save every check-in…
+            </button>
+          </>
+        )}
       </div>
 
-      {report && (
+      {kind === 'draws' && draws && (
+        <div className={loading ? 'reports-body loading' : 'reports-body'}>
+          {draws.sessions.length === 0 ? (
+            <div className="empty">
+              <h2>No sessions yet</h2>
+              <div>The draws are measured here once a session has ended.</div>
+            </div>
+          ) : (
+            <DrawsBody sessions={draws.sessions} typeName={typeName} />
+          )}
+        </div>
+      )}
+
+      {kind === 'attendance' && report && (
         <div className={loading ? 'reports-body loading' : 'reports-body'}>
           {report.sessions.length === 0 ? (
             <div className="empty">
@@ -270,6 +303,306 @@ function ReportBody({
         </ul>
       </div>
     </>
+  );
+}
+
+/** The brief's target for players saying their games were "just right". */
+const JUST_RIGHT_TARGET = 80;
+/** The brief's target for the time from the bell to the next draw, in seconds. */
+const BELL_TARGET = 120;
+
+const answered = (s: DrawSession) => s.feedback['too-easy'] + s.feedback['just-right'] + s.feedback['too-hard'];
+const justRight = (s: DrawSession) => (answered(s) > 0 ? Math.round((100 * s.feedback['just-right']) / answered(s)) : null);
+const median = (values: number[]) => {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid]! : Math.round((sorted[mid - 1]! + sorted[mid]!) / 2);
+};
+const duration = (seconds: number) => {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return m === 0 ? `${s} s` : s === 0 ? `${m} min` : `${m} min ${s} s`;
+};
+const percent = (part: number, whole: number) => `${Math.round((100 * part) / whole)}%`;
+
+type Status = 'met' | 'missed' | 'none';
+interface Measure {
+  label: string;
+  value: string;
+  note: string;
+  target: string;
+  status: Status;
+}
+
+/** How the draws went over the period, measured against the targets in the product brief. */
+function DrawsBody({ sessions, typeName }: { sessions: DrawSession[]; typeName: (id: string) => string }) {
+  const total = (f: (s: DrawSession) => number) => sessions.reduce((n, s) => n + f(s), 0);
+  const times = sessions.flatMap((s) => s.bellToDraw);
+  const typical = median(times);
+  const rounds = total((s) => s.rounds);
+  const swaps = total((s) => s.swaps);
+  const partnerships = total((s) => s.partnerships);
+  const repeats = total((s) => s.repeatPartners);
+  const recent = total((s) => s.recentRepeats);
+  const sitOuts = total((s) => s.sitOuts);
+  const unfair = total((s) => s.unfairSitOuts);
+  const courts = total((s) => s.courts);
+  const lopsided = total((s) => s.lopsidedCourts);
+  const inARow = total((s) => s.poorInARow);
+  const said = total(answered);
+  const right = total((s) => s.feedback['just-right']);
+  const met = (ok: boolean): Status => (ok ? 'met' : 'missed');
+
+  const measures: Measure[] = [
+    typical === null
+      ? { label: 'Bell to next draw', value: '–', note: 'No rounds ended with the bell yet', target: 'under 2 minutes', status: 'none' }
+      : {
+          label: 'Bell to next draw',
+          value: duration(typical),
+          note: `typical; ${times.filter((t) => t < BELL_TARGET).length} of ${times.length} within 2 minutes`,
+          target: 'under 2 minutes',
+          status: met(typical < BELL_TARGET),
+        },
+    rounds === 0
+      ? { label: 'Changes by hand', value: '–', note: 'No rounds yet', target: '0 to 2 a round', status: 'none' }
+      : {
+          label: 'Changes by hand',
+          value: (swaps / rounds).toFixed(1),
+          note: `a round; ${swaps} in ${rounds} rounds`,
+          target: '0 to 2 a round',
+          status: met(swaps / rounds <= 2),
+        },
+    partnerships === 0
+      ? { label: 'Same partners twice in a session', value: '–', note: 'No doubles yet', target: 'none', status: 'none' }
+      : { label: 'Same partners twice in a session', value: String(repeats), note: `of ${partnerships} partnerships`, target: 'none', status: met(repeats === 0) },
+    partnerships === 0
+      ? { label: 'Partners from the last 2 weeks', value: '–', note: 'No doubles yet', target: 'rare, under 1 in 10', status: 'none' }
+      : {
+          label: 'Partners from the last 2 weeks',
+          value: percent(recent, partnerships),
+          note: `${recent} of ${partnerships} partnerships`,
+          target: 'rare, under 1 in 10',
+          status: met(recent * 10 < partnerships),
+        },
+    rounds === 0
+      ? { label: 'Sat out twice too soon', value: '–', note: 'No rounds yet', target: 'nobody', status: 'none' }
+      : {
+          label: 'Sat out twice too soon',
+          value: String(unfair),
+          note: sitOuts === 0 ? 'Nobody sat out' : `of ${sitOuts} sit-outs`,
+          target: 'nobody',
+          status: met(unfair === 0),
+        },
+    courts === 0
+      ? { label: 'Two poor games in a row', value: '–', note: 'No games yet', target: 'nobody', status: 'none' }
+      : {
+          label: 'Two poor games in a row',
+          value: String(inARow),
+          note: `${lopsided} lopsided ${lopsided === 1 ? 'game' : 'games'} of ${courts}`,
+          target: 'nobody',
+          status: met(inARow === 0),
+        },
+    said === 0
+      ? { label: 'Games "just right"', value: '–', note: 'Nobody has said yet', target: '80% or more', status: 'none' }
+      : {
+          label: 'Games "just right"',
+          value: percent(right, said),
+          note: `of ${said} who said at check-out`,
+          target: '80% or more',
+          status: met((100 * right) / said >= JUST_RIGHT_TARGET),
+        },
+  ];
+
+  return (
+    <>
+      <p className="muted draws-intro">
+        {sessions.length} {sessions.length === 1 ? 'session' : 'sessions'} against the targets in the product brief, which are proposals for the committee to
+        confirm.
+      </p>
+      <div className="measures">
+        {measures.map((m) => (
+          <div key={m.label} className={`kpi measure ${m.status}`}>
+            <div className="kpi-label">{m.label}</div>
+            <div className="kpi-value">{m.value}</div>
+            <div className="kpi-note">{m.note}</div>
+            <div className="measure-foot">
+              <span>Target: {m.target}</span>
+              {m.status === 'met' && (
+                <span className="measure-status met">
+                  <span aria-hidden="true">✓</span> On target
+                </span>
+              )}
+              {m.status === 'missed' && (
+                <span className="measure-status missed">
+                  <span aria-hidden="true">!</span> Off target
+                </span>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="card">
+        <div className="card-head">
+          <h2>Games "just right", at each session</h2>
+          <span className="target-key">
+            <i aria-hidden="true" />
+            Target, {JUST_RIGHT_TARGET}%
+          </span>
+        </div>
+        <JustRightChart sessions={sessions} typeName={typeName} />
+      </div>
+
+      <div className="card">
+        <h2>Every session</h2>
+        <div className="table-scroll">
+          <table className="plain">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Session</th>
+                <th className="num">Rounds</th>
+                <th className="num">Bell to draw</th>
+                <th className="num">Changes by hand</th>
+                <th className="num">Same partners</th>
+                <th className="num">Partners from 2 weeks</th>
+                <th className="num">Sat out too soon</th>
+                <th className="num">Lopsided games</th>
+                <th className="num">Just right</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[...sessions].reverse().map((s) => {
+                const bell = median(s.bellToDraw);
+                const share = justRight(s);
+                return (
+                  <tr key={s.id}>
+                    <td>{shortDate(s.date)}</td>
+                    <td>{typeName(s.typeId)}</td>
+                    <td className="num">{s.rounds}</td>
+                    <td className="num">{bell === null ? '–' : duration(bell)}</td>
+                    <td className="num">{s.swaps}</td>
+                    <td className="num">{s.repeatPartners}</td>
+                    <td className="num">{s.recentRepeats}</td>
+                    <td className="num">{s.unfairSitOuts}</td>
+                    <td className="num">{s.lopsidedCourts}</td>
+                    <td className="num">{share === null ? '–' : `${share}%`}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <details className="every-session">
+          <summary>How these are measured</summary>
+          <ul className="measured">
+            <li>
+              <strong>Bell to next draw:</strong> from the bell at the end of a round to the next draw going up. The first round of a session, and rounds the
+              organiser ended by publishing early, have no bell to time from.
+            </li>
+            <li>
+              <strong>Changes by hand:</strong> every swap, move or fix the organiser made to AceDraw's draw before publishing it.
+            </li>
+            <li>
+              <strong>Same partners:</strong> a doubles pair who had already partnered earlier in the session. <strong>Partners from the last 2 weeks:</strong> a
+              pair who had partnered at any session in the 14 days before.
+            </li>
+            <li>
+              <strong>Sat out too soon:</strong> someone sitting out for a second time while a player who'd been there since the first round hadn't sat out yet.
+            </li>
+            <li>
+              <strong>Lopsided games:</strong> a court where one side was 3.5 grade steps or more stronger (shown in red on the organiser's desk), on that
+              night's grades. <strong>Two in a row:</strong> a player's next game after a lopsided one was lopsided too.
+            </li>
+            <li>
+              <strong>Just right:</strong> how players answered "How were your games today?" when they checked out.
+            </li>
+          </ul>
+        </details>
+      </div>
+    </>
+  );
+}
+
+const SHARE_PAD = { top: 12, right: 8, bottom: 28, left: 44 };
+
+/** A column per session, oldest first: the share of players who said their games were just right, against the target. */
+function JustRightChart({ sessions, typeName }: { sessions: DrawSession[]; typeName: (id: string) => string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const width = useWidth(box);
+  const [hover, setHover] = useState<number | null>(null);
+
+  const ticks = [0, 20, 40, 60, 80, 100];
+  const plotW = Math.max(0, width - SHARE_PAD.left - SHARE_PAD.right);
+  const plotH = CHART_HEIGHT - SHARE_PAD.top - SHARE_PAD.bottom;
+  const slot = sessions.length > 0 ? plotW / sessions.length : 0;
+  const barW = Math.max(1, Math.min(24, slot - 2));
+  const x = (i: number) => SHARE_PAD.left + i * slot + (slot - barW) / 2;
+  const y = (v: number) => SHARE_PAD.top + plotH - (v / 100) * plotH;
+  const every = Math.max(1, Math.ceil(sessions.length / Math.max(1, Math.floor(plotW / 70))));
+  const shown = hover !== null ? sessions[hover] : undefined;
+  const shownShare = shown ? justRight(shown) : null;
+
+  return (
+    <div className="turnout just-right" ref={box}>
+      {width > 0 && (
+        <svg width={width} height={CHART_HEIGHT} role="img" aria-label='Share of players saying their games were "just right", at each session' onPointerLeave={() => setHover(null)}>
+          {ticks.map((t) => (
+            <g key={t}>
+              <line x1={SHARE_PAD.left} x2={width - SHARE_PAD.right} y1={y(t)} y2={y(t)} className="grid" />
+              <text x={SHARE_PAD.left - 8} y={y(t) + 4} textAnchor="end" className="tick">
+                {t}%
+              </text>
+            </g>
+          ))}
+          {sessions.map((s, i) => {
+            const share = justRight(s);
+            const h = share === null ? 0 : Math.max(0, y(0) - y(share));
+            const r = Math.min(4, barW / 2, h);
+            return (
+              <g
+                key={s.id}
+                tabIndex={0}
+                className={`column ${hover === i ? 'on' : ''}`}
+                aria-label={`${shortDate(s.date)}, ${typeName(s.typeId)}: ${share === null ? 'nobody said' : `${share}% just right`}`}
+                onPointerEnter={() => setHover(i)}
+                onFocus={() => setHover(i)}
+                onBlur={() => setHover(null)}
+              >
+                <rect x={SHARE_PAD.left + i * slot} y={SHARE_PAD.top} width={slot} height={plotH} fill="transparent" />
+                {share !== null && h > 0 && (
+                  <path
+                    className="bar"
+                    d={`M${x(i)},${y(0)} V${y(share) + r} Q${x(i)},${y(share)} ${x(i) + r},${y(share)} H${x(i) + barW - r} Q${x(i) + barW},${y(share)} ${x(i) + barW},${y(share) + r} V${y(0)} Z`}
+                  />
+                )}
+                {i % every === 0 && (
+                  <text x={x(i) + barW / 2} y={CHART_HEIGHT - 8} textAnchor="middle" className="tick">
+                    {new Date(`${s.date}T12:00:00`).toLocaleDateString('en-NZ', { day: 'numeric', month: 'short' })}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+          <line x1={SHARE_PAD.left} x2={width - SHARE_PAD.right} y1={y(0)} y2={y(0)} className="axis" />
+          <line x1={SHARE_PAD.left} x2={width - SHARE_PAD.right} y1={y(JUST_RIGHT_TARGET)} y2={y(JUST_RIGHT_TARGET)} className="target" />
+        </svg>
+      )}
+      {shown && hover !== null && (
+        <div className="chart-tip" style={{ left: Math.min(width - 170, Math.max(0, x(hover) + barW / 2 - 85)), top: Math.max(0, y(shownShare ?? 0) - 92) }}>
+          <strong>{shownShare === null ? 'Nobody said' : `${shownShare}% just right`}</strong>
+          {shownShare !== null && (
+            <span>
+              {shown.feedback['too-easy']} too easy, {shown.feedback['too-hard']} too hard, of {answered(shown)}
+            </span>
+          )}
+          <span className="muted">
+            {shortDate(shown.date)} · {typeName(shown.typeId)}
+          </span>
+        </div>
+      )}
+    </div>
   );
 }
 

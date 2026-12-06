@@ -20,6 +20,8 @@ import type {
   BoardKind,
   ClubState,
   Draft,
+  DrawReport,
+  DrawSession,
   Feedback,
   NewPlayer,
   NewRule,
@@ -78,6 +80,9 @@ interface DraftState {
 
 /** How many of the organiser's changes Undo can take back. */
 const UNDO_STEPS = 30;
+
+/** In the draw report, a partnership from this many days before a session counts as a recent repeat. */
+const RECENT_PARTNER_DAYS = 14;
 
 /** What "Change for today" can set, and to what. */
 const PREFERENCE_VALUES: { [K in keyof PlayerPreferences]: readonly PlayerPreferences[K][] } = {
@@ -344,6 +349,92 @@ export class ClubService {
   }
 
   /** The attendance report as a spreadsheet: every check-in, or each player's totals. */
+  /**
+   * How the draws went between two dates (YYYY-MM-DD, both included), for one
+   * kind of session or all of them, against the targets in the brief: time
+   * from the bell to the next draw, changes by hand, repeat partners, fair
+   * sit-outs, lopsided games and how players said their games were.
+   */
+  drawReport(from: string, to: string, typeId: string | null = null): DrawReport {
+    if (!isDate(from) || !isDate(to) || from > to) throw new Error('Choose a start date before the end date');
+    const sessions = this.repo.sessionsBetween(from, to, typeId);
+    const wanted = new Set(sessions.map((s) => s.id));
+    const feedback = this.repo.feedbackBetween(from, to);
+    // Each player's grade on the night: the grade before the first change made after it, or today's.
+    const levels = new Map(this.repo.listPlayers(true).map((p) => [p.id, p.level]));
+    const changes = this.repo.gradeHistory();
+    const levelAt = (id: PlayerId, at: string) => changes.get(id)?.find((c) => c.changedAt > at)?.fromLevel ?? levels.get(id) ?? 0;
+    const strength = (team: PlayerId[], at: string) => team.reduce((sum, id) => sum + levelAt(id, at), 0);
+
+    // Earlier sessions of any kind count for recent repeats, so read from two weeks before.
+    const bySession = new Map<string, ReturnType<ClubRepo['roundsBetween']>>();
+    for (const round of this.repo.roundsBetween(addDays(from, -RECENT_PARTNER_DAYS), to)) {
+      bySession.set(round.sessionId, [...(bySession.get(round.sessionId) ?? []), round]);
+    }
+
+    const results = new Map<string, DrawSession>();
+    const lastPartnered = new Map<string, string>();
+    for (const [sessionId, rounds] of bySession) {
+      const date = rounds[0]!.date;
+      const r: DrawSession = { ...blankDrawSession(sessionId, date, ''), rounds: rounds.length };
+      const partnered = new Set<string>();
+      const sitOuts = new Map<PlayerId, number>();
+      const lopsidedLast = new Map<PlayerId, boolean>();
+      let hereThroughout: Set<PlayerId> | null = null;
+
+      rounds.forEach((round, i) => {
+        const previous = rounds[i - 1];
+        // A bell rang (the timer ran and ended) before this draw went up; publishing early ends a round at that same moment.
+        if (previous?.startedAt && previous.endedAt && previous.endedAt !== round.publishedAt) {
+          r.bellToDraw.push(Math.max(0, Math.round((Date.parse(round.publishedAt) - Date.parse(previous.endedAt)) / 1000)));
+        }
+        r.swaps += round.swaps;
+
+        const playing = round.courts.flatMap((c) => c.teams.flat());
+        const here = new Set([...playing, ...round.sittingOut]);
+        hereThroughout = hereThroughout === null ? here : new Set([...hereThroughout].filter((id) => here.has(id)));
+        for (const id of round.sittingOut) {
+          const before = sitOuts.get(id) ?? 0;
+          const someoneOwed = playing.some((other) => (sitOuts.get(other) ?? 0) === 0 && hereThroughout!.has(other));
+          if (before >= 1 && someoneOwed) r.unfairSitOuts++;
+        }
+        for (const id of round.sittingOut) sitOuts.set(id, (sitOuts.get(id) ?? 0) + 1);
+        r.sitOuts += round.sittingOut.length;
+
+        for (const court of round.courts) {
+          r.courts++;
+          const lopsided = Math.abs(strength(court.teams[0], round.publishedAt) - strength(court.teams[1], round.publishedAt)) >= DEFAULT_CONFIG.teamGapRed;
+          if (lopsided) r.lopsidedCourts++;
+          for (const id of court.teams.flat()) {
+            if (lopsided && lopsidedLast.get(id)) r.poorInARow++;
+            lopsidedLast.set(id, lopsided);
+          }
+          if (court.kind !== 'doubles') continue;
+          for (const team of court.teams) {
+            const key = [...team].sort().join('+');
+            r.partnerships++;
+            if (partnered.has(key)) r.repeatPartners++;
+            else if ((lastPartnered.get(key) ?? '') >= addDays(date, -RECENT_PARTNER_DAYS)) r.recentRepeats++;
+            partnered.add(key);
+          }
+        }
+      });
+      for (const key of partnered) lastPartnered.set(key, date);
+      if (wanted.has(sessionId)) results.set(sessionId, r);
+    }
+
+    return {
+      from,
+      to,
+      typeId,
+      sessions: sessions.map((s) => ({
+        ...(results.get(s.id) ?? blankDrawSession(s.id, s.date, s.typeId)),
+        typeId: s.typeId,
+        feedback: feedback.get(s.id) ?? { 'too-easy': 0, 'just-right': 0, 'too-hard': 0 },
+      })),
+    };
+  }
+
   attendanceCsv(kind: 'check-ins' | 'players', from: string, to: string, typeId: string | null = null): string {
     if (kind === 'check-ins') {
       if (!isDate(from) || !isDate(to) || from > to) throw new Error('Choose a start date before the end date');
@@ -1079,6 +1170,26 @@ function toDraft(d: DraftState, undo: string | null): Draft {
     lockedPairs: d.pairs,
     swaps: d.swaps,
     undo,
+  };
+}
+
+function blankDrawSession(id: string, date: string, typeId: string): DrawSession {
+  return {
+    id,
+    date,
+    typeId,
+    rounds: 0,
+    bellToDraw: [],
+    swaps: 0,
+    partnerships: 0,
+    repeatPartners: 0,
+    recentRepeats: 0,
+    sitOuts: 0,
+    unfairSitOuts: 0,
+    courts: 0,
+    lopsidedCourts: 0,
+    poorInARow: 0,
+    feedback: { 'too-easy': 0, 'just-right': 0, 'too-hard': 0 },
   };
 }
 

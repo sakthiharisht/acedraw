@@ -281,6 +281,7 @@ async function start(): Promise<void> {
     removeSessionType: (id) => club.removeSessionType(id),
     makeDefaultSessionType: (id) => club.makeDefaultSessionType(id),
     attendanceReport: (from, to, typeId) => club.attendanceReport(from, to, typeId),
+    drawReport: (from, to, typeId) => club.drawReport(from, to, typeId),
     saveAttendance: async (kind, from, to, typeId) => {
       const csv = club.attendanceCsv(kind, from, to, typeId);
       const owner = BrowserWindow.getFocusedWindow() ?? main;

@@ -725,6 +725,58 @@ export class ClubRepo {
     return [...sessions.values()];
   }
 
+  /** Every round of the finished sessions between two dates, of any kind, oldest first: when it went up and ended, and who played. */
+  roundsBetween(from: string, to: string) {
+    const rows = this.db
+      .prepare(
+        `SELECT r.id, r.session_id, s.date, r.number, r.published_at, r.started_at, r.ended_at, r.swaps
+         FROM rounds r JOIN sessions s ON s.id = r.session_id
+         WHERE s.ended_at IS NOT NULL AND s.date >= ? AND s.date <= ? ORDER BY s.date, s.started_at, r.number`,
+      )
+      .all(from, to) as Row[];
+    const { matches, sitOuts } = this.roundDetails(rows.map((r) => r.id as string));
+    return rows.map((r) => ({
+      sessionId: r.session_id as string,
+      date: r.date as string,
+      number: r.number as number,
+      publishedAt: r.published_at as string,
+      startedAt: (r.started_at as string | null) ?? null,
+      endedAt: (r.ended_at as string | null) ?? null,
+      swaps: r.swaps as number,
+      courts: (matches.get(r.id as string) ?? []).map(({ kind, teams }) => ({ kind, teams })),
+      sittingOut: sitOuts.get(r.id as string) ?? [],
+    }));
+  }
+
+  /** Every grade change, oldest first, for working out a player's grade on an earlier night. */
+  gradeHistory(): Map<PlayerId, { fromLevel: number; changedAt: string }[]> {
+    const rows = this.db.prepare('SELECT player_id, from_level, changed_at FROM grade_changes ORDER BY changed_at, rowid').all() as Row[];
+    const out = new Map<PlayerId, { fromLevel: number; changedAt: string }[]>();
+    for (const r of rows) {
+      const list = out.get(r.player_id as string) ?? [];
+      list.push({ fromLevel: r.from_level as number, changedAt: r.changed_at as string });
+      out.set(r.player_id as string, list);
+    }
+    return out;
+  }
+
+  /** How players said their games were at check-out, per session. */
+  feedbackBetween(from: string, to: string): Map<string, Record<Feedback, number>> {
+    const rows = this.db
+      .prepare(
+        `SELECT a.session_id, a.feedback, COUNT(*) AS n FROM attendance a JOIN sessions s ON s.id = a.session_id
+         WHERE s.date >= ? AND s.date <= ? AND a.feedback IS NOT NULL GROUP BY a.session_id, a.feedback`,
+      )
+      .all(from, to) as Row[];
+    const out = new Map<string, Record<Feedback, number>>();
+    for (const r of rows) {
+      const counts = out.get(r.session_id as string) ?? { 'too-easy': 0, 'just-right': 0, 'too-hard': 0 };
+      counts[r.feedback as Feedback] = r.n as number;
+      out.set(r.session_id as string, counts);
+    }
+    return out;
+  }
+
   /** Each player's first and most recent session ever, of one kind or of any. */
   firstAndLastSeen(typeId: string | null): Map<PlayerId, { first: string; last: string }> {
     const rows = this.db

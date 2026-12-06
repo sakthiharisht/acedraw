@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startingLevel } from '../shared/rating';
+import type { PlayerId } from '../engine';
+import type { Feedback } from '../shared/types';
 import { ClubService, logoType } from './club';
 import { openDatabase } from './db/database';
 import { ClubRepo } from './db/repo';
@@ -882,6 +884,116 @@ describe('attendance report', () => {
     const checkIns = club.attendanceCsv('check-ins', date(0), date(0)).split('\r\n');
     expect(checkIns[0]).toBe('Date,Day,Session,Player,Checked in,Checked out,Their games');
     expect(checkIns[1]).toBe(`${date(0)},Tuesday,Scheduled Play,"'=Smith, Jo",10:00,10:00,Too easy`);
+  });
+});
+
+describe('draw report', () => {
+  type Court = [PlayerId[], PlayerId[]];
+  interface Round {
+    published: string;
+    courts: Court[];
+    out?: PlayerId[];
+    swaps?: number;
+    /** When the bell ended the round. */
+    bell?: string;
+    /** The timer ran, but the organiser published the next draw before the bell. */
+    early?: boolean;
+  }
+  const at = (date: string, time: string) => `${date}T${time}.000Z`;
+  const plus20 = (date: string, time: string) => new Date(Date.parse(at(date, time)) + 20 * 60_000).toISOString();
+
+  function history() {
+    const { club, repo } = setup();
+    const type = club.getState().sessionType.id;
+    const courts = repo.listCourts().map((c) => c.id);
+    const player = (name: string, level: number) => repo.addPlayer({ name, selfRating: 'B', level }, '2026-11-01T00:00:00.000Z').id;
+    const night = (date: string, here: PlayerId[], rounds: Round[], feedback: Record<PlayerId, Feedback> = {}) => {
+      const session = repo.startSession(date, at(date, '09:55:00'), type);
+      for (const id of here) repo.checkIn(session.id, id, at(date, '09:55:00'));
+      for (const r of rounds) {
+        const timed = r.bell || r.early ? { startedAt: at(date, r.published), endsAt: r.bell ? at(date, r.bell) : plus20(date, r.published) } : {};
+        const roundId = repo.publishRound(
+          session.id,
+          {
+            courts: r.courts.map((teams, i) => ({ courtId: courts[i]!, kind: 'doubles' as const, teams })),
+            sittingOut: r.out ?? [],
+            engineDraft: {},
+            swaps: r.swaps ?? 0,
+            ...timed,
+          },
+          at(date, r.published),
+        );
+        if (r.bell) repo.endRound(roundId, at(date, r.bell));
+      }
+      for (const id of here) repo.checkOut(session.id, id, at(date, '12:00:00'), feedback[id]);
+      repo.endSession(session.id, at(date, '12:00:00'));
+    };
+    return { club, repo, player, night };
+  }
+
+  it('times the bell to the next draw, and counts changes, repeat partners, unfair sit-outs and feedback', () => {
+    const { club, player, night } = history();
+    const [a, b, c, d, e] = ['Ann', 'Ben', 'Cat', 'Dan', 'Eve'].map((name) => player(name, 5)) as [string, string, string, string, string];
+    // Three weeks before: Ann and Eve partner, too long ago to count as recent.
+    night('2026-11-05', [a, b, c, d, e], [{ published: '10:00:00', courts: [[[a, e], [b, c]]], out: [d] }]);
+    // Six days before: Cat and Dan partner.
+    night('2026-11-20', [a, b, c, d, e], [{ published: '10:00:00', courts: [[[c, d], [b, e]]], out: [a] }]);
+    night(
+      '2026-11-26',
+      [a, b, c, d, e],
+      [
+        // Cat and Dan again, from last week.
+        { published: '10:00:00', bell: '10:20:00', courts: [[[a, b], [c, d]]], out: [e], swaps: 1 },
+        // 90 seconds after the bell. Ann and Ben partner again.
+        { published: '10:21:30', bell: '10:41:30', courts: [[[a, b], [c, e]]], out: [d] },
+        // 3 minutes after the bell. Eve sits out again while Ann, Ben and Cat haven't sat out at all.
+        { published: '10:44:30', early: true, courts: [[[a, c], [b, d]]], out: [e], swaps: 2 },
+        // Published before the bell, so there's no bell to time from. Cat and Dan partner again.
+        { published: '10:55:00', courts: [[[a, e], [c, d]]], out: [b] },
+      ],
+      { [a]: 'just-right', [b]: 'just-right', [c]: 'too-hard', [e]: 'too-easy' },
+    );
+
+    const report = club.drawReport('2026-11-05', '2026-11-30');
+    expect(report.sessions.map((s) => s.date)).toEqual(['2026-11-05', '2026-11-20', '2026-11-26']);
+    const night3 = report.sessions[2]!;
+    expect(night3).toMatchObject({
+      rounds: 4,
+      bellToDraw: [90, 180],
+      swaps: 3,
+      partnerships: 8,
+      repeatPartners: 2,
+      recentRepeats: 1,
+      sitOuts: 4,
+      unfairSitOuts: 1,
+      lopsidedCourts: 0,
+      poorInARow: 0,
+      feedback: { 'too-easy': 1, 'just-right': 2, 'too-hard': 1 },
+    });
+    // On its own, the night still knows who partnered the week before.
+    expect(club.drawReport('2026-11-26', '2026-11-26').sessions).toEqual([night3]);
+    expect(() => club.drawReport('2026-11-30', '2026-11-05')).toThrow('before the end');
+  });
+
+  it("judges lopsided games on that night's grades, and counts two in a row", () => {
+    const { club, player, night } = history();
+    const [a, b, c, d] = ['Ann', 'Ben', 'Cat', 'Dan'].map((name) => player(name, 5)) as [string, string, string, string];
+    const [f, g] = ['Fay', 'Gus'].map((name) => player(name, 9)) as [string, string];
+    const [h, i] = ['Hal', 'Ivy'].map((name) => player(name, 1)) as [string, string];
+    night('2026-11-28', [a, b, c, d, f, g, h, i], [
+      // Two strong players against two beginners.
+      { published: '10:00:00', courts: [[[f, g], [h, i]], [[a, b], [c, d]]] },
+      // Lopsided again for Fay, Gus and Hal on one court, and Ivy on the other.
+      { published: '10:22:00', courts: [[[f, g], [h, a]], [[i, b], [c, d]]] },
+      // Even, on the night: 9 + 1 against 9 + 1.
+      { published: '10:44:00', courts: [[[f, h], [g, i]], [[a, b], [c, d]]] },
+    ]);
+    // Hal goes up to the middle of B afterwards. Fay and Hal against Gus and Ivy would now look lopsided.
+    vi.setSystemTime(new Date('2026-12-01T09:00:00Z'));
+    club.updatePlayer(h, { level: 5 });
+
+    const [session] = club.drawReport('2026-11-28', '2026-11-28').sessions;
+    expect(session).toMatchObject({ courts: 6, lopsidedCourts: 3, poorInARow: 4, bellToDraw: [] });
   });
 });
 
