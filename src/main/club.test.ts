@@ -39,6 +39,31 @@ describe('first run', () => {
     expect(state.session).toBeNull();
     expect(state.roundMinutes).toBe(20);
   });
+
+  it("draws the courts as Avonhead's: 1 to 4 synthetic, 5 and 6 hard, with court 1 on the right of the outdoor map", () => {
+    const { club } = setup();
+    const state = club.getState();
+    expect(state.courts.map((c) => c.surface)).toEqual(['synthetic', 'synthetic', 'synthetic', 'synthetic', 'hard', 'hard']);
+    expect(state.courtOneSide).toBe('right');
+  });
+});
+
+describe('courts and boards', () => {
+  it('keeps what each court is made of, and which end of the outdoor map court 1 is at', () => {
+    const { club } = setup();
+    club.setCourtSurface('court-5', 'synthetic');
+    club.setCourtOneSide('left');
+    const state = club.getState();
+    expect(state.courts.find((c) => c.id === 'court-5')?.surface).toBe('synthetic');
+    expect(state.courtOneSide).toBe('left');
+  });
+
+  it('turns away a surface or a court it does not know', () => {
+    const { club } = setup();
+    expect(() => club.setCourtSurface('court-1', 'clay' as never)).toThrow(/synthetic or hard/);
+    expect(() => club.setCourtSurface('court-9', 'hard')).toThrow(/isn't on the list/);
+    expect(() => club.setCourtOneSide('middle' as never)).toThrow(/left or the right/);
+  });
 });
 
 describe('check-in', () => {

@@ -119,23 +119,29 @@ export async function runSeededCapture(club: ClubService, main: BrowserWindow, i
   await shot(main, '36a-tell-us-words', 400);
   await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
 
-  // A round on court, on the inside and outdoor boards.
+  // The inside board before the first round, then a round going up, on court and at time, inside and out.
+  inside.setContentSize(1920, 1080);
+  await shot(inside, '36b-board-welcome', 1600);
   club.makeDraft(false);
   club.publish();
   await go('desk');
   await shot(main, '37-desk-session');
+  await shot(inside, '37a-board-walk-on-start', 400);
+  await shot(inside, '37b-board-walk-on', 3200);
   const outdoor = openOutdoor();
   await loaded(outdoor);
   outdoor.setContentSize(1920, 1080);
-  await shot(outdoor, '38-outdoor-walk-on', 1200);
+  await shot(outdoor, '38-outdoor-walk-on', 3500);
   club.startRound();
+  await shot(inside, '37c-board-playing', 800);
   await shot(outdoor, '38a-outdoor-light', 800);
   club.setOutdoorStyle('dark');
   await shot(outdoor, '39-outdoor-dark', 800);
   club.endRound();
-  await shot(outdoor, '40-outdoor-time', 300);
+  await shot(outdoor, '40-outdoor-time', 1200);
   club.setOutdoorStyle('light');
-  await shot(inside, '41-board', 6500);
+  await shot(inside, '41-board-time', 1200);
+  await shot(inside, '41a-board-time-later', 6000);
   app.quit();
 }
 

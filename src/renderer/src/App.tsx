@@ -80,10 +80,8 @@ function Main({ route, state }: { route: string; state: ClubState }) {
   return (
     <div className="app">
       <header className="topbar">
+        {/* The club's own name and logo: players see their club, not the software. */}
         <div className="brand">
-          <span className="brand-mark">
-            Ace<span>Draw</span>
-          </span>
           {logo ? <img className="brand-logo" src={logo} alt={state.clubName} /> : <span className="brand-club">{state.clubName}</span>}
         </div>
         <nav className="tabs">

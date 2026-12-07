@@ -1,46 +1,53 @@
-import { useEffect, useMemo, useState } from 'react';
-import type { ClubState } from '../../../shared/types';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import type { PlayerId } from '../../../engine/types';
+import type { ClubState, CourtSurface } from '../../../shared/types';
 import { api, useClubLogo, useNow } from '../api';
 import { ringBell } from '../bell';
-import { clock, playersById, teamNames } from '../format';
+import { Ball, Bell, CourtName, CourtView, courtColumns, nameEm, Rally, walkDelay } from '../components/Court';
+import { clock, playersById, shortNames } from '../format';
 
-/** The board on the second monitor (and later the big screen outside). Read-only. */
+/**
+ * The board on the second monitor inside the clubhouse. Read-only. Each court
+ * is drawn as a court with each pair on their own side of the net; names walk
+ * on when a round goes up, a ball runs along the timer, and the bell swings at time.
+ */
 export function Board({ state }: { state: ClubState }) {
   const now = useNow(250);
-  const [flashAt, setFlashAt] = useState<number | null>(null);
   const players = useMemo(() => playersById(state), [state]);
   const logo = useClubLogo(state.clubLogoVersion);
   const fullScreen = useFullScreen();
-
-  useEffect(
-    () =>
-      api.onBell(() => {
-        ringBell();
-        setFlashAt(Date.now());
-      }),
-    [],
-  );
-
-  useEffect(() => {
-    if (flashAt === null) return;
-    const timer = setTimeout(() => setFlashAt(null), 6000);
-    return () => clearTimeout(timer);
-  }, [flashAt]);
-
   const round = state.current;
+
+  useEffect(() => api.onBell(() => ringBell()), []);
+
+  const names = useMemo(
+    () => shortNames([...(round?.courts ?? []).flatMap((c) => c.teams.flat()), ...(round?.sittingOut ?? [])], players),
+    [round, players],
+  );
+  const fit = useMemo(() => nameEm(names.values()), [names]);
+  const surfaces = useMemo(() => new Map(state.courts.map((c) => [c.id, c.surface])), [state.courts]);
+
   if (!round) {
+    const firstSurface: CourtSurface = state.courts[0]?.surface ?? 'synthetic';
     return (
-      <div className="board">
-        <div />
-        <div className="board-welcome">
-          {logo && <img className="board-welcome-logo" src={logo} alt={state.clubName} />}
+      <div className="board welcome">
+        <div className="welcome-text">
+          {logo ? <img className="board-welcome-logo" src={logo} alt={state.clubName} /> : <div className="welcome-club">{state.clubName}</div>}
           <h1>{state.sessionType.name}</h1>
-          {!logo && <p>{state.clubName}</p>}
-          <p>
-            {state.session
-              ? `${state.present.length} checked in. The first round is being drawn.`
-              : 'Check in at the desk when you arrive.'}
-          </p>
+          {state.session ? (
+            <>
+              <div className="welcome-count">
+                <strong>{state.present.length}</strong> checked in
+              </div>
+              <p>The first round is being drawn.</p>
+              <p className="welcome-desk">Just arrived? Check in at the desk.</p>
+            </>
+          ) : (
+            <p>Check in at the desk when you arrive.</p>
+          )}
+        </div>
+        <div className="welcome-court">
+          <Rally surface={firstSurface} />
         </div>
         <FullScreenHint show={!fullScreen} />
       </div>
@@ -51,11 +58,19 @@ export function Board({ state }: { state: ClubState }) {
   const started = round.endsAt !== null;
   const left = round.endsAt ? Date.parse(round.endsAt) - now : 0;
   const finished = round.endedAt !== null || (started && left <= 0);
+  const length = round.startedAt && round.endsAt ? Date.parse(round.endsAt) - Date.parse(round.startedAt) : 0;
+  const progress = length > 0 ? Math.min(1, Math.max(0, 1 - left / length)) : 0;
+
   const byCourt = new Map(round.courts.map((c) => [c.courtId, c]));
   const shown = state.courts.filter((c) => byCourt.has(c.id) || c.available);
+  const columns = courtColumns(shown.length);
+  const team = (ids: PlayerId[], court: number, side: number) =>
+    ids.map((id, i) => (
+      <CourtName key={id} name={names.get(id) ?? 'Someone'} walkOn={!started} from={side === 0 ? 'left' : 'right'} delay={walkDelay(court, side, i)} />
+    ));
 
   return (
-    <div className="board">
+    <div className={`board${finished ? ' finished' : ''}`} style={{ '--name-em': fit } as CSSProperties}>
       <header className="board-head">
         <div className="board-title">
           {logo && <img className="board-logo" src={logo} alt={state.clubName} />}
@@ -65,34 +80,57 @@ export function Board({ state }: { state: ClubState }) {
           </div>
         </div>
         {finished ? (
-          <div className="board-clock time">TIME</div>
+          <div />
         ) : started ? (
           <div className="board-clock">{clock(left)}</div>
         ) : (
-          <div className="board-clock waiting">Head to your court</div>
+          <div className="board-clock waiting">
+            <span className="hop" aria-hidden="true">
+              <Ball />
+              <span className="hop-shadow" />
+            </span>
+            Head to your court
+          </div>
         )}
         <div className="board-ends">
           {finished
-            ? 'Next round coming up'
+            ? `Ended ${time(round.endedAt ?? round.endsAt)}`
             : round.endsAt
-              ? `Ends ${new Date(round.endsAt).toLocaleTimeString('en-NZ', { hour: 'numeric', minute: '2-digit' })}`
+              ? `Ends ${time(round.endsAt)}`
               : `${state.roundMinutes} minutes, starting soon`}
         </div>
+        {started && !finished && (
+          <div className="timeline" aria-hidden="true">
+            <div className="timeline-done" style={{ width: `${progress * 100}%` }} />
+            {/* It rolls: twelve turns from one end to the other. */}
+            <span className="timeline-ball" style={{ left: `${progress * 100}%`, transform: `rotate(${Math.round(progress * 4320)}deg)` }}>
+              <Ball />
+            </span>
+          </div>
+        )}
       </header>
 
-      <section className="board-courts">
-        {shown.map((c) => {
+      {/* Keyed by round, so the names walk on afresh each time a round goes up. */}
+      <section
+        key={round.id}
+        className="board-courts"
+        style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${Math.ceil(shown.length / columns)}, minmax(0, 1fr))` }}
+      >
+        {shown.map((c, index) => {
           const match = byCourt.get(c.id);
-          if (!match) return <div key={c.id} className="board-court idle">{c.name} · free</div>;
           return (
             <div key={c.id} className="board-court">
               <h3>
-                {match.courtName}
-                {match.kind === 'singles' && <small>Singles</small>}
+                {c.name}
+                {match?.kind === 'singles' && <small>Singles</small>}
               </h3>
-              <div className="board-team">{teamNames(match.teams[0], players)}</div>
-              <div className="board-vs">VS</div>
-              <div className="board-team">{teamNames(match.teams[1], players)}</div>
+              <CourtView
+                surface={surfaces.get(c.id) ?? 'hard'}
+                singles={match?.kind === 'singles'}
+                sides={match ? [team(match.teams[0], index, 0), team(match.teams[1], index, 1)] : undefined}
+              >
+                {!match && <span className="court-free">Free</span>}
+              </CourtView>
             </div>
           );
         })}
@@ -102,22 +140,26 @@ export function Board({ state }: { state: ClubState }) {
         {round.sittingOut.length > 0 && (
           <>
             <strong>Sitting out</strong>
-            <span>{round.sittingOut.map((id) => players.get(id)?.name ?? 'Unknown').join(' · ')}</span>
+            <span>{round.sittingOut.map((id) => names.get(id) ?? 'Someone').join(' · ')}</span>
           </>
         )}
         <FullScreenHint show={!fullScreen} />
       </footer>
 
-      {flashAt !== null && (
-        <div className="board-flash">
-          <div>
-            TIME!
-            <small>Please finish your point and come off court</small>
-          </div>
+      {finished && (
+        <div className="time-up">
+          <Bell />
+          <strong>TIME</strong>
+          <p>Finish your point and come off court</p>
+          <small>The next round goes up here in a moment</small>
         </div>
       )}
     </div>
   );
+}
+
+function time(iso: string | null): string {
+  return iso ? new Date(iso).toLocaleTimeString('en-NZ', { hour: 'numeric', minute: '2-digit' }) : '';
 }
 
 /** True when the board fills the whole screen. */

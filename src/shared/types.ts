@@ -123,11 +123,16 @@ export type PlayerChanges = Partial<Pick<StoredPlayer, 'name' | 'level' | 'provi
   preferences?: Partial<PlayerPreferences>;
 };
 
+/** What a court is made of. The boards draw each kind in its own colour. */
+export type CourtSurface = 'synthetic' | 'hard';
+export const COURT_SURFACES: CourtSurface[] = ['synthetic', 'hard'];
+
 export interface StoredCourt {
   id: CourtId;
   name: string;
   sortOrder: number;
   available: boolean;
+  surface: CourtSurface;
 }
 
 export interface Session {
@@ -345,6 +350,9 @@ export type BoardKind = 'inside' | 'outdoor';
 /** Light reads best in sunshine; dark under cover or at dusk. */
 export type OutdoorStyle = 'light' | 'dark';
 
+/** Which end of the outdoor board's map court 1 is at, as people see the courts from the screen. */
+export type CourtOneSide = 'left' | 'right';
+
 export interface ClubState {
   clubName: string;
   /** Changes whenever the club logo does; null when there is no logo. Fetch it with getClubLogo. */
@@ -375,6 +383,8 @@ export interface ClubState {
   /** Voice typing works on this PC: the speech engine and its model are installed. */
   voiceTyping: boolean;
   outdoorStyle: OutdoorStyle;
+  /** Where court 1 is on the outdoor board's map, so it matches the courts themselves. */
+  courtOneSide: CourtOneSide;
 }
 
 /** Mid-grade for each self-rating: A2, B2, C2. */

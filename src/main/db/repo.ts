@@ -19,6 +19,7 @@ import {
   type SessionType,
   type SessionTypeChanges,
   type StartingAnswers,
+  type CourtSurface,
   type StoredCourt,
   type StoredPlayer,
   type Suggestion,
@@ -128,17 +129,22 @@ export class ClubRepo {
       name: r.name as string,
       sortOrder: r.sort_order as number,
       available: r.available === 1,
+      surface: r.surface === 'synthetic' ? 'synthetic' : 'hard',
     }));
   }
 
-  /** Creates Court 1 to Court n the first time the app runs. */
+  /** Creates Court 1 to Court n the first time the app runs: as at Avonhead, the first four synthetic and the rest hard. */
   ensureCourts(count: number): void {
     const existing = this.db.prepare('SELECT COUNT(*) AS n FROM courts').get() as { n: number };
     if (existing.n > 0) return;
-    const insert = this.db.prepare('INSERT INTO courts (id, name, sort_order) VALUES (?, ?, ?)');
+    const insert = this.db.prepare('INSERT INTO courts (id, name, sort_order, surface) VALUES (?, ?, ?, ?)');
     transaction(this.db, () => {
-      for (let i = 1; i <= count; i++) insert.run(`court-${i}`, `Court ${i}`, i);
+      for (let i = 1; i <= count; i++) insert.run(`court-${i}`, `Court ${i}`, i, i <= 4 ? 'synthetic' : 'hard');
     });
+  }
+
+  setCourtSurface(id: string, surface: CourtSurface): void {
+    this.db.prepare('UPDATE courts SET surface = ? WHERE id = ?').run(surface, id);
   }
 
   setCourtAvailable(id: string, available: boolean): void {

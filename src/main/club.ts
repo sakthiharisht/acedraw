@@ -19,6 +19,8 @@ import type {
   AttendanceReport,
   BoardKind,
   ClubState,
+  CourtOneSide,
+  CourtSurface,
   Draft,
   DrawReport,
   DrawSession,
@@ -36,6 +38,7 @@ import type {
   StoredPlayer,
   Theme,
 } from '../shared/types';
+import { COURT_SURFACES } from '../shared/types';
 import { makeClub } from '../sim/club';
 import { defaultAiSettings, memoryGb, type AiSettings } from './ai/assistant';
 import { addDays, type ClubRepo } from './db/repo';
@@ -149,7 +152,7 @@ export class ClubService {
     const courts = this.repo.listCourts();
     const sessionType = this.sessionType();
     return {
-      clubName: this.repo.getSetting('clubName', 'Avonhead Tennis Club'),
+      clubName: this.clubName(),
       clubLogoVersion: this.repo.getSetting<StoredLogo | null>('clubLogo', null)?.version ?? null,
       theme: this.repo.getSetting<Theme>('theme', 'green'),
       session,
@@ -172,6 +175,7 @@ export class ClubService {
       ai: this.aiStatus,
       voiceTyping: this.voiceTyping,
       outdoorStyle: this.repo.getSetting<OutdoorStyle>('outdoorStyle', 'light'),
+      courtOneSide: this.repo.getSetting<CourtOneSide>('courtOneSide', 'right'),
     };
   }
 
@@ -473,6 +477,13 @@ export class ClubService {
     this.changed();
   }
 
+  /** Which end of the outdoor map court 1 is at. At Avonhead it's on the right: the courts run 6 to 1. */
+  setCourtOneSide(side: CourtOneSide): void {
+    if (side !== 'left' && side !== 'right') throw new Error('Court 1 is on the left or the right');
+    this.repo.setSetting('courtOneSide', side);
+    this.changed();
+  }
+
   /** What each extra screen shows, by the screen's id, as the organiser set it. */
   screenUses(): Record<string, BoardKind | null> {
     return this.repo.getSetting<Record<string, BoardKind | null>>('screens', {});
@@ -526,6 +537,10 @@ export class ClubService {
     if (!next.model.trim()) throw new Error('Choose a model');
     this.repo.setSetting('ai', next);
     this.changed();
+  }
+
+  clubName(): string {
+    return this.repo.getSetting('clubName', 'Avonhead Tennis Club');
   }
 
   /** Whether voice typing is installed, so the screens know whether to offer it. */
@@ -660,6 +675,14 @@ export class ClubService {
   setCourtAvailable(courtId: CourtId, available: boolean): void {
     this.repo.setCourtAvailable(courtId, available);
     this.refreshDraft();
+    this.changed();
+  }
+
+  /** What a court is made of, so the boards draw it right. */
+  setCourtSurface(courtId: CourtId, surface: CourtSurface): void {
+    if (!COURT_SURFACES.includes(surface)) throw new Error('A court is synthetic or hard');
+    if (!this.repo.listCourts().some((c) => c.id === courtId)) throw new Error("That court isn't on the list");
+    this.repo.setCourtSurface(courtId, surface);
     this.changed();
   }
 

@@ -108,6 +108,8 @@ export function Settings({ state }: { state: ClubState }) {
 
       <SessionsCard state={state} />
 
+      <CourtsCard state={state} />
+
       <ScreensCard state={state} />
 
       <AiCard ai={state.ai} voice={state.voiceTyping} />
@@ -155,7 +157,7 @@ function AiCard({ ai, voice }: { ai: AiStatus; /** Voice typing is installed. */
       ? `Switched off. This PC has ${ai.memoryGb} GB of memory and the assistant needs about 16 GB, so it may be slow or fail here.`
       : 'Switched off.',
     'not-installed': "Ollama, the program that runs the assistant, isn't installed on this PC. Install it from ollama.com (this needs the internet once), then come back here.",
-    'not-running': "Ollama is installed but isn't running. AceDraw has tried to start it. If this doesn't change in a minute, start Ollama from the Start menu.",
+    'not-running': "Ollama is installed but isn't running. We've tried to start it. If this doesn't change in a minute, start Ollama from the Start menu.",
     'no-model': `Ollama is running, but the model (${ai.model}) isn't downloaded yet. It's about 3 GB and needs the internet once.`,
     ready: `Ready, using ${ai.model}. It runs on this PC: nothing goes over the internet.`,
   };
@@ -234,7 +236,7 @@ function AiCard({ ai, voice }: { ai: AiStatus; /** Voice typing is installed. */
       </p>
       <div className={`ai-status ${voice ? 'ready' : 'not-installed'}`}>
         <span className="dot" />
-        {voice ? 'Ready' : "Not installed with this copy of AceDraw"}
+        {voice ? 'Ready' : 'Not installed on this PC'}
       </div>
     </div>
   );
@@ -248,7 +250,7 @@ function SessionsCard({ state }: { state: ClubState }) {
     await attempt(async () => {
       const juniors = /junior/i.test(name);
       await api.addSessionType({ name, roundMinutes: state.sessionTypes[0]?.roundMinutes ?? 20, who: juniors ? 'juniors' : 'everyone', courts: [], times: [] });
-      notify(`Added ${name.trim()}. Set its usual times so AceDraw picks it by itself.`, 'good');
+      notify(`Added ${name.trim()}. Set its usual times so it's picked by itself.`, 'good');
       setName('');
     });
   };
@@ -256,7 +258,7 @@ function SessionsCard({ state }: { state: ClubState }) {
     <div className="card sessions-card">
       <h2>Sessions</h2>
       <p>
-        When the first player checks in, AceDraw picks the kind of session from the day and time. When no usual time fits, it uses the default. You can
+        When the first player checks in, the kind of session is picked from the day and time. When no usual time fits, it uses the default. You can
         change today's on the Organiser screen. The timer starts when you press Start the timer, once players are on court.
       </p>
       {state.sessionTypes.map((type, i) => (
@@ -394,8 +396,8 @@ function ScreensCard({ state }: { state: ClubState }) {
     <div className="card screens-card">
       <h2>Screens</h2>
       <p>
-        The inside board is for the clubhouse TV. The outdoor board shows the same draw with first names in much bigger type, for a big screen by the
-        courts. It connects by cable: the clubhouse has no Wi-Fi.
+        The inside board is for the clubhouse TV. The outdoor board shows the same draw as a map of the courts, in the order they sit, with first
+        names in big type, for a big screen by the courts. It connects by cable: the clubhouse has no Wi-Fi.
       </p>
       {screens && (
         <ul className="screen-list">
@@ -408,7 +410,7 @@ function ScreensCard({ state }: { state: ClubState }) {
                 </small>
               </span>
               {s.main ? (
-                <span className="hint">AceDraw's main window</span>
+                <span className="hint">The main window</span>
               ) : (
                 <PickOne
                   compact
@@ -437,6 +439,43 @@ function ScreensCard({ state }: { state: ClubState }) {
           Open the outdoor board
         </button>
       </div>
+      <div className="session-type-row">
+        <span className="label">Outdoor map</span>
+        <PickOne
+          compact
+          options={[
+            { value: 'left' as const, label: 'Court 1 on the left' },
+            { value: 'right' as const, label: 'Court 1 on the right' },
+          ]}
+          value={state.courtOneSide}
+          onChange={(side) => side && void attempt(() => api.setCourtOneSide(side))}
+        />
+        <span className="hint">As the courts look from the outdoor screen</span>
+      </div>
+    </div>
+  );
+}
+
+/** What each court is made of: the boards draw synthetic and hard courts in their own colours. */
+function CourtsCard({ state }: { state: ClubState }) {
+  return (
+    <div className="card">
+      <h2>Courts</h2>
+      <p>The boards draw each court in the colour of its surface, so players can spot theirs.</p>
+      {state.courts.map((c) => (
+        <div key={c.id} className="session-type-row">
+          <span className="label">{c.name}</span>
+          <PickOne
+            compact
+            options={[
+              { value: 'synthetic' as const, label: 'Synthetic' },
+              { value: 'hard' as const, label: 'Hard court' },
+            ]}
+            value={c.surface}
+            onChange={(surface) => surface && void attempt(() => api.setCourtSurface(c.id, surface))}
+          />
+        </div>
+      ))}
     </div>
   );
 }

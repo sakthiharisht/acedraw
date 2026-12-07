@@ -54,6 +54,8 @@ const SURNAMES = [
 ];
 
 const dbPath = resolve(values.db);
+// A new folder is fine: the database is created in it.
+mkdirSync(dirname(dbPath), { recursive: true });
 const db = openDatabase(dbPath);
 const repo = new ClubRepo(db);
 const random = createRandom(Number(values.seed));

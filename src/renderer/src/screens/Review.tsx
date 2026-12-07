@@ -37,8 +37,8 @@ export function Review({ state }: { state: ClubState }) {
         <div>
           <h1>Review</h1>
           <p className="muted">
-            After each session AceDraw reads the last six weeks of check-out feedback and your changes to its draws, and
-            suggests grade changes. The AI assistant reads players' comments for changes to the games they want. Nothing
+            After each session, the last six weeks of check-out feedback and your changes to the draws are read here to
+            suggest grade changes. The AI assistant reads players' comments for changes to the games they want. Nothing
             changes until you approve it.
           </p>
         </div>

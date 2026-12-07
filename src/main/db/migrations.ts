@@ -186,4 +186,9 @@ export const MIGRATIONS: string[] = [
 
   ALTER TABLE players ADD COLUMN starting_answers TEXT;
   `,
+  // What each court is made of, for the boards. Avonhead's courts 1 to 4 are synthetic, 5 and 6 hard.
+  `
+  ALTER TABLE courts ADD COLUMN surface TEXT NOT NULL DEFAULT 'hard';
+  UPDATE courts SET surface = 'synthetic' WHERE id IN ('court-1', 'court-2', 'court-3', 'court-4');
+  `,
 ];

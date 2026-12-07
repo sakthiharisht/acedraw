@@ -23,6 +23,20 @@ describe('database', () => {
     db.close();
   });
 
+  it("gives the club's existing courts their surfaces: 1 to 4 synthetic, the rest hard", () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'acedraw-')), 'courts.db');
+    const old = new DatabaseSync(file);
+    for (const migration of MIGRATIONS.slice(0, -1)) old.exec(migration);
+    old.exec(`PRAGMA user_version = ${MIGRATIONS.length - 1}`);
+    for (let i = 1; i <= 6; i++) old.exec(`INSERT INTO courts (id, name, sort_order) VALUES ('court-${i}', 'Court ${i}', ${i})`);
+    old.close();
+
+    const db = openDatabase(file);
+    const rows = db.prepare('SELECT id, surface FROM courts ORDER BY sort_order').all();
+    expect(rows.map((r) => r.surface)).toEqual(['synthetic', 'synthetic', 'synthetic', 'synthetic', 'hard', 'hard']);
+    db.close();
+  });
+
   it('nests transactions, rolling back only the inner one that fails', () => {
     const db = openDatabase(':memory:');
     const count = () => (db.prepare('SELECT COUNT(*) AS n FROM settings').get() as { n: number }).n;

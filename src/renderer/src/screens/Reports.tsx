@@ -502,7 +502,7 @@ function DrawsBody({ sessions, typeName }: { sessions: DrawSession[]; typeName: 
               organiser ended by publishing early, have no bell to time from.
             </li>
             <li>
-              <strong>Changes by hand:</strong> every swap, move or fix the organiser made to AceDraw's draw before publishing it.
+              <strong>Changes by hand:</strong> every swap, move or fix the organiser made to the suggested draw before publishing it.
             </li>
             <li>
               <strong>Same partners:</strong> a doubles pair who had already partnered earlier in the session. <strong>Partners from the last 2 weeks:</strong> a

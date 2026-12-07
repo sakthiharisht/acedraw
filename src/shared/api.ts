@@ -4,6 +4,8 @@ import type {
   AttendanceReport,
   BoardKind,
   ClubState,
+  CourtOneSide,
+  CourtSurface,
   DrawReport,
   Feedback,
   NewPlayer,
@@ -42,6 +44,7 @@ export interface ClubActions {
   playerProfile(id: PlayerId): PlayerProfile;
   addDemoPlayers(count?: number): number;
   setCourtAvailable(courtId: CourtId, available: boolean): void;
+  setCourtSurface(courtId: CourtId, surface: CourtSurface): void;
   makeDraft(keepEdits?: boolean): void;
   swapPlayers(a: PlayerId, b: PlayerId): void;
   moveMatch(from: CourtId, to: CourtId): void;
@@ -88,6 +91,7 @@ export interface ClubActions {
   listScreens(): ScreenInfo[];
   setScreenUse(screenId: string, shows: BoardKind | null): void;
   setOutdoorStyle(style: OutdoorStyle): void;
+  setCourtOneSide(side: CourtOneSide): void;
   /** Changes the kind of today's session (or of the next one, if none is open). */
   setSessionType(typeId: string): void;
   addSessionType(input: Omit<SessionType, 'id'>): SessionType;
@@ -119,6 +123,7 @@ export const ACTION_NAMES: ActionName[] = [
   'playerProfile',
   'addDemoPlayers',
   'setCourtAvailable',
+  'setCourtSurface',
   'makeDraft',
   'swapPlayers',
   'moveMatch',
@@ -151,6 +156,7 @@ export const ACTION_NAMES: ActionName[] = [
   'listScreens',
   'setScreenUse',
   'setOutdoorStyle',
+  'setCourtOneSide',
   'setSessionType',
   'addSessionType',
   'updateSessionType',

@@ -209,6 +209,7 @@ async function start(): Promise<void> {
     playerProfile: (id) => club.playerProfile(id),
     addDemoPlayers: (count) => club.addDemoPlayers(count),
     setCourtAvailable: (id, available) => club.setCourtAvailable(id, available),
+    setCourtSurface: (id, surface) => club.setCourtSurface(id, surface),
     makeDraft: (keepEdits) => club.makeDraft(keepEdits),
     swapPlayers: (a, b) => club.swapPlayers(a, b),
     moveMatch: (from, to) => club.moveMatch(from, to),
@@ -284,6 +285,7 @@ async function start(): Promise<void> {
       placeBoards();
     },
     setOutdoorStyle: (style) => club.setOutdoorStyle(style),
+    setCourtOneSide: (side) => club.setCourtOneSide(side),
     setTheme: (theme) => club.setTheme(theme),
     setSessionType: (id) => club.setSessionType(id),
     addSessionType: (input) => club.addSessionType(input),
@@ -297,7 +299,11 @@ async function start(): Promise<void> {
       const owner = BrowserWindow.getFocusedWindow() ?? main;
       const picked = await dialog.showSaveDialog(owner, {
         title: 'Save the attendance as a spreadsheet',
-        defaultPath: join(app.getPath('documents'), `AceDraw ${kind === 'players' ? 'player totals' : 'check-ins'} ${from} to ${to}.csv`),
+        // Named for the club; characters Windows won't take in a file name are dropped.
+        defaultPath: join(
+          app.getPath('documents'),
+          `${club.clubName().replace(/[\\/:*?"<>|]/g, '').trim() || 'Club'} ${kind === 'players' ? 'player totals' : 'check-ins'} ${from} to ${to}.csv`,
+        ),
         filters: [{ name: 'Spreadsheet (CSV)', extensions: ['csv'] }],
       });
       if (picked.canceled || !picked.filePath) return false;
