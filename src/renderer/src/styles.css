@@ -3921,6 +3921,39 @@ table.plain .num {
   font-size: 6vh;
 }
 
+/* The last two minutes: the clock turns, and the boards say so in words too. */
+.board-clock,
+.outdoor-clock,
+.timeline-done {
+  transition:
+    color 0.8s ease,
+    background-color 0.8s ease,
+    width 0.25s linear;
+}
+
+.board.ending .board-clock,
+.board.ending .board-ends,
+.outdoor.ending .outdoor-clock {
+  color: var(--time);
+}
+
+.board.ending .board-ends {
+  font-weight: 700;
+}
+
+.board.ending .timeline-done {
+  background: var(--time);
+}
+
+.outdoor-note {
+  justify-self: end;
+  text-align: right;
+  font-size: 6vh;
+  font-weight: 700;
+  line-height: 1.05;
+  color: var(--time);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pitch-name.walk-on,
   .rally-ball,

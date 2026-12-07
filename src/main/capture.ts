@@ -142,6 +142,13 @@ export async function runSeededCapture(club: ClubService, main: BrowserWindow, i
   club.setOutdoorStyle('light');
   await shot(inside, '41-board-time', 1200);
   await shot(inside, '41a-board-time-later', 6000);
+  // A short round, so it starts in its last two minutes, when the clock turns.
+  club.updateSessionType(club.sessionType().id, { roundMinutes: 2 });
+  club.makeDraft(false);
+  club.publish();
+  club.startRound();
+  await shot(inside, '42-board-last-minutes', 1500);
+  await shot(outdoor, '42a-outdoor-last-minutes', 800);
   app.quit();
 }
 

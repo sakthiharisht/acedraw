@@ -3,7 +3,7 @@ import type { PlayerId } from '../../../engine/types';
 import type { ClubState, CourtSurface } from '../../../shared/types';
 import { api, useClubLogo, useNow } from '../api';
 import { ringBell } from '../bell';
-import { Ball, Bell, CourtName, CourtView, courtColumns, nameEm, Rally, walkDelay } from '../components/Court';
+import { Ball, Bell, CourtName, CourtView, courtColumns, ENDING_MS, LAST_MINUTES, nameEm, Rally, walkDelay } from '../components/Court';
 import { clock, playersById, shortNames } from '../format';
 
 /**
@@ -61,6 +61,8 @@ export function Board({ state }: { state: ClubState }) {
   const left = round.endsAt ? Date.parse(round.endsAt) - now : 0;
   const finished = round.endedAt !== null || (started && left <= 0);
   const stage = finished ? 'finished' : started ? 'playing' : 'walking';
+  // The last couple of minutes: the clock turns and says so, so nobody starts a long game.
+  const ending = stage === 'playing' && left <= ENDING_MS;
   const length = round.startedAt && round.endsAt ? Date.parse(round.endsAt) - Date.parse(round.startedAt) : 0;
   const progress = length > 0 ? Math.min(1, Math.max(0, 1 - left / length)) : 0;
 
@@ -73,7 +75,7 @@ export function Board({ state }: { state: ClubState }) {
     ));
 
   return (
-    <div className={`board ${stage}`} style={{ '--name-em': fit } as CSSProperties}>
+    <div className={`board ${stage}${ending ? ' ending' : ''}`} style={{ '--name-em': fit } as CSSProperties}>
       <header className="board-head">
         <div className="board-title">
           {logo && <img className="board-logo" src={logo} alt={state.clubName} />}
@@ -98,7 +100,9 @@ export function Board({ state }: { state: ClubState }) {
         <div className="board-ends">
           {finished
             ? `Ended ${time(round.endedAt ?? round.endsAt)}`
-            : round.endsAt
+            : ending
+              ? `Last ${LAST_MINUTES} minutes`
+              : round.endsAt
               ? `Ends ${time(round.endsAt)}`
               : `${state.roundMinutes} minutes, starting soon`}
         </div>

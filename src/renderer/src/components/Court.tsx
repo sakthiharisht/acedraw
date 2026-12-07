@@ -88,6 +88,10 @@ export function CourtName({ name, walkOn, from, delay }: { name: string; walkOn:
   );
 }
 
+/** The last stretch of a round, when the boards' clock turns: time to finish the game you're in. */
+export const LAST_MINUTES = 2;
+export const ENDING_MS = LAST_MINUTES * 60_000;
+
 /** When a court's names step on: courts one after another, then each pair from its own end. */
 export function walkDelay(court: number, side: number, player: number): number {
   return 0.25 + court * 0.3 + side * 0.15 + player * 0.1;

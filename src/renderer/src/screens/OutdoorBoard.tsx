@@ -2,7 +2,7 @@ import { useMemo, type CSSProperties } from 'react';
 import type { PlayerId } from '../../../engine/types';
 import type { ClubState } from '../../../shared/types';
 import { useNow } from '../api';
-import { Bell, CourtName, CourtView, nameEm, walkDelay } from '../components/Court';
+import { Bell, CourtName, CourtView, ENDING_MS, LAST_MINUTES, nameEm, walkDelay } from '../components/Court';
 import { clock, courtNumber, playersById, shortNames } from '../format';
 
 /**
@@ -37,6 +37,7 @@ export function OutdoorBoard({ state }: { state: ClubState }) {
   const left = round.endsAt ? Date.parse(round.endsAt) - now : 0;
   const finished = round.endedAt !== null || (started && left <= 0);
   const stage = finished ? 'finished' : started ? 'playing' : 'walking';
+  const ending = stage === 'playing' && left <= ENDING_MS;
 
   const byCourt = new Map(round.courts.map((c) => [c.courtId, c]));
   // The courts as they are on the ground: the club sets which end court 1 is at.
@@ -50,10 +51,11 @@ export function OutdoorBoard({ state }: { state: ClubState }) {
     ));
 
   return (
-    <div className={`${className} ${stage}`} style={{ '--name-em': fit } as CSSProperties}>
+    <div className={`${className} ${stage}${ending ? ' ending' : ''}`} style={{ '--name-em': fit } as CSSProperties}>
       <header className="outdoor-head">
         <div className="outdoor-round">Round {round.number}</div>
         <div className={`outdoor-clock${started ? '' : ' waiting'}`}>{finished ? '' : started ? clock(left) : 'Head to your court'}</div>
+        {ending && <div className="outdoor-note">Last {LAST_MINUTES} minutes</div>}
       </header>
 
       {/* Keyed by round, so the names walk on afresh each time a round goes up. */}
