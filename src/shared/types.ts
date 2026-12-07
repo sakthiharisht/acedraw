@@ -365,6 +365,12 @@ export interface ClubState {
   /** The round on court now, or the last one if the bell has rung. */
   current: PublishedRound | null;
   draft: Draft | null;
+  /**
+   * When the organiser last changed the draft by hand (a swap, a lock, a
+   * redraw, an undo), or null. After the bell, the boards take it as the
+   * next round being worked on.
+   */
+  draftChangedAt: string | null;
   /** Players here today who want something different this session. */
   changesForToday: TodayChange[];
   /** The open session's kind, or the kind the next session would be if someone checked in now. */

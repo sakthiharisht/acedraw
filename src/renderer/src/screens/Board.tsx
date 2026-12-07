@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import type { PlayerId } from '../../../engine/types';
+import { ENDING_MS, LAST_MINUTES, restingAfter } from '../../../shared/boards';
 import type { ClubState, CourtSurface } from '../../../shared/types';
 import { api, useClubLogo, useNow } from '../api';
 import { ringBell } from '../bell';
-import { Ball, Bell, CourtName, CourtView, courtColumns, ENDING_MS, LAST_MINUTES, nameEm, Rally, walkDelay } from '../components/Court';
+import { Ball, Bell, CourtName, CourtView, courtColumns, nameEm, Rally, walkDelay } from '../components/Court';
 import { clock, playersById, shortNames } from '../format';
 
 /**
@@ -29,7 +30,8 @@ export function Board({ state }: { state: ClubState }) {
   const fit = useMemo(() => nameEm(names.values()), [names]);
   const surfaces = useMemo(() => new Map(state.courts.map((c) => [c.id, c.surface])), [state.courts]);
 
-  if (!round) {
+  // Before the first round, and again once a finished round has had its bell.
+  if (!round || restingAfter(round, state.draftChangedAt, now)) {
     const firstSurface: CourtSurface = state.courts[0]?.surface ?? 'synthetic';
     return (
       <div className="board welcome">
@@ -41,7 +43,7 @@ export function Board({ state }: { state: ClubState }) {
               <div className="welcome-count">
                 <strong>{state.present.length}</strong> checked in
               </div>
-              <p>The first round is being drawn.</p>
+              <p>{round ? `Round ${round.number + 1} is being drawn.` : 'The first round is being drawn.'}</p>
               <p className="welcome-desk">Just arrived? Check in at the desk.</p>
             </>
           ) : (

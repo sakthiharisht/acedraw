@@ -1,8 +1,9 @@
 import { useMemo, type CSSProperties } from 'react';
 import type { PlayerId } from '../../../engine/types';
+import { ENDING_MS, LAST_MINUTES, restingAfter } from '../../../shared/boards';
 import type { ClubState } from '../../../shared/types';
 import { useNow } from '../api';
-import { Bell, CourtName, CourtView, ENDING_MS, LAST_MINUTES, nameEm, walkDelay } from '../components/Court';
+import { Bell, CourtName, CourtView, nameEm, walkDelay } from '../components/Court';
 import { clock, courtNumber, playersById, shortNames } from '../format';
 
 /**
@@ -22,12 +23,14 @@ export function OutdoorBoard({ state }: { state: ClubState }) {
   const fit = useMemo(() => nameEm(names.values()), [names]);
 
   const className = `outdoor ${state.outdoorStyle}`;
-  if (!round) {
+  // Before the first round, and again once a finished round has had its bell.
+  if (!round || restingAfter(round, state.draftChangedAt, now)) {
+    const next = round ? `Round ${round.number + 1} is being drawn.` : 'The first round is being drawn.';
     return (
       <div className={className}>
         <div className="outdoor-welcome">
           <h1>{state.sessionType.name}</h1>
-          <p>{state.session ? `${state.present.length} checked in. The first round is being drawn.` : 'Check in inside when you arrive.'}</p>
+          <p>{state.session ? `${state.present.length} checked in. ${next}` : 'Check in inside when you arrive.'}</p>
         </div>
       </div>
     );

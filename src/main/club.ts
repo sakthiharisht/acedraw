@@ -108,6 +108,8 @@ export class ClubService {
   private draft: DraftState | null = null;
   /** The draft before each of the organiser's changes, newest last, with what the change was. */
   private undoStack: { draft: DraftState; change: string }[] = [];
+  /** When the organiser last changed the draft by hand. Not kept: it only matters tonight. */
+  private draftChangedAt: string | null = null;
   private seed = 1;
   private bellTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly changeListeners = new Set<Listener>();
@@ -161,6 +163,7 @@ export class ClubService {
       courts,
       current: session ? (this.repo.latestRound(session.id) ?? null) : null,
       draft: this.draft ? toDraft(this.draft, this.undoStack.at(-1)?.change ?? null) : null,
+      draftChangedAt: this.draftChangedAt,
       changesForToday: session ? [...this.repo.dayPreferences(session.id)].map(([playerId, preferences]) => ({ playerId, preferences })) : [],
       sessionType,
       sessionTypes: this.repo.listSessionTypes(),
@@ -776,6 +779,7 @@ export class ClubService {
     const last = this.undoStack.pop();
     if (!last || !this.draft) return null;
     this.draft = last.draft;
+    this.draftChangedAt = this.clock.now().toISOString();
     this.changed();
     return last.change;
   }
@@ -1107,6 +1111,7 @@ export class ClubService {
   }
 
   private remember(draft: DraftState, change: string): void {
+    this.draftChangedAt = this.clock.now().toISOString();
     this.undoStack.push({ draft, change });
     if (this.undoStack.length > UNDO_STEPS) this.undoStack.shift();
   }

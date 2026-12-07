@@ -3440,23 +3440,30 @@ table.plain .num {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: end;
-  row-gap: 1.4vh;
+  gap: 1.4vh 2vw;
 }
 
+/* The logo sits above "Round 2", so a wide one leaves the big clock and "Head to your court" their room. */
 .board-title {
   display: flex;
-  align-items: center;
-  gap: 1.6vw;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1vh;
+  min-width: 0;
 }
 
 .board-logo {
-  height: 7.5vh;
+  max-width: 100%;
+  height: 6.5vh;
   width: auto;
+  object-fit: contain;
+  object-position: left center;
 }
 
 .board-round {
   font: 700 5.4vh var(--display);
   letter-spacing: 0.01em;
+  white-space: nowrap;
 }
 
 .board-club {
@@ -3750,6 +3757,7 @@ table.plain .num {
 .outdoor-round {
   font-size: 7.4vh;
   font-weight: 700;
+  white-space: nowrap;
 }
 
 .outdoor-clock {

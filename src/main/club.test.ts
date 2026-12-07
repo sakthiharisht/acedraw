@@ -64,6 +64,29 @@ describe('courts and boards', () => {
     expect(() => club.setCourtSurface('court-9', 'hard')).toThrow(/isn't on the list/);
     expect(() => club.setCourtOneSide('middle' as never)).toThrow(/left or the right/);
   });
+
+  it("notes when the organiser last changed the draft, for the boards, but not when it updated by itself", () => {
+    const { club } = setup();
+    addPlayers(club, 16);
+    club.makeDraft();
+    const drawn = club.getState().draftChangedAt;
+
+    vi.advanceTimersByTime(60_000);
+    const draft = club.getState().draft!;
+    club.swapPlayers(draft.courts[0]!.teams[0][0]!, draft.courts[1]!.teams[0][0]!);
+    const swapped = club.getState().draftChangedAt;
+    expect(swapped).toBe(new Date(NIGHT.getTime() + 60_000).toISOString());
+    expect(swapped).not.toBe(drawn);
+
+    vi.advanceTimersByTime(60_000);
+    club.undo();
+    const undone = club.getState().draftChangedAt;
+    expect(undone).toBe(new Date(NIGHT.getTime() + 120_000).toISOString());
+
+    vi.advanceTimersByTime(60_000);
+    addPlayers(club, 2);
+    expect(club.getState().draftChangedAt).toBe(undone);
+  });
 });
 
 describe('check-in', () => {

@@ -52,6 +52,9 @@ export async function runSeededCapture(club: ClubService, main: BrowserWindow, i
     return;
   }
   mkdirSync(dir, { recursive: true });
+  // A logo (ACEDRAW_CAPTURE_LOGO) and a board size such as 1920x1200 (ACEDRAW_CAPTURE_BOARD_SIZE), to see the boards as a club has them.
+  if (process.env.ACEDRAW_CAPTURE_LOGO) club.setClubLogo(process.env.ACEDRAW_CAPTURE_LOGO, readFileSync(process.env.ACEDRAW_CAPTURE_LOGO));
+  const [boardWidth = 1920, boardHeight = 1080] = (process.env.ACEDRAW_CAPTURE_BOARD_SIZE ?? '1920x1080').split('x').map(Number);
   const { run, shot, go, click, type, scrollTo, center } = helpers(main, dir);
   await Promise.all([loaded(main), loaded(inside)]);
   await wait(800);
@@ -120,7 +123,7 @@ export async function runSeededCapture(club: ClubService, main: BrowserWindow, i
   await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
 
   // The inside board before the first round, then a round going up, on court and at time, inside and out.
-  inside.setContentSize(1920, 1080);
+  inside.setContentSize(boardWidth, boardHeight);
   await shot(inside, '36b-board-welcome', 1600);
   club.makeDraft(false);
   club.publish();
@@ -130,7 +133,7 @@ export async function runSeededCapture(club: ClubService, main: BrowserWindow, i
   await shot(inside, '37b-board-walk-on', 3200);
   const outdoor = openOutdoor();
   await loaded(outdoor);
-  outdoor.setContentSize(1920, 1080);
+  outdoor.setContentSize(boardWidth, boardHeight);
   await shot(outdoor, '38-outdoor-walk-on', 3500);
   club.startRound();
   await shot(inside, '37c-board-playing', 800);
@@ -142,6 +145,10 @@ export async function runSeededCapture(club: ClubService, main: BrowserWindow, i
   club.setOutdoorStyle('light');
   await shot(inside, '41-board-time', 1200);
   await shot(inside, '41a-board-time-later', 6000);
+  // The organiser gets on with the next round: after its 20 seconds, TIME gives way to the welcome screen.
+  club.makeDraft(true);
+  await shot(inside, '41b-board-next-round', 13000);
+  await shot(outdoor, '40a-outdoor-next-round', 500);
   // A short round, so it starts in its last two minutes, when the clock turns.
   club.updateSessionType(club.sessionType().id, { roundMinutes: 2 });
   club.makeDraft(false);
