@@ -21,7 +21,7 @@ In testing on the `alpha` branch.
 - **Review** (PIN): after each session, suggested grade changes with their reasons, from six weeks of check-out feedback and the organiser's changes to the draws, and preference changes the AI assistant read in players' comments (such as wanting mixed doubles). The comments themselves are listed too. Nothing changes until an organiser approves. Grades only ever come from match history, never from what a player says about their level.
 - **Players** (PIN): confirm grades (A1 to C3), preferences, WTN, notes and who is a junior. **Profile** shows a player at a glance from the last six weeks: how often they come and on which days, who they play with, how their games felt, grade changes, what they've said, and for someone who added themselves, their answers to the sign-up questions. It's all from the club's records, so nothing in it is guessed.
 - **Reports** (PIN): attendance for the last 4 weeks, 3 months, 12 months or ever, for one kind of session or all: players at each session, the busiest days, how often each player came, new players, and regulars not seen lately. **Save player totals** and **Save every check-in** write a spreadsheet that opens in Excel. **How the draws are going** measures the same sessions against the product brief's targets: time from the bell to the next draw, changes by hand, repeat partners, fair sit-outs, two lopsided games in a row and how many players said their games were "just right", with each session in a table.
-- **Settings** (PIN): kinds of session, screens, club name, club logo, colours, the AI assistant and the organiser PIN.
+- **Settings** (PIN): kinds of session, screens, club name, club logo, colours, the AI assistant, voice typing and the organiser PIN.
 - **Board**: what the players see. Shows the courts, the countdown and who's sitting out, and rings the bell when time is up.
 - **Outdoor board**: the same draw for a big screen by the courts, in first names only (with a surname initial where two people share a first name) and type as large as the screen allows. Light for sunshine or dark for shade. It flashes at the end of a round but leaves the bell to the inside board.
 
@@ -55,6 +55,12 @@ To set it up on the club PC (needs the internet once):
 3. When it says **Ready**, press **Try it**.
 
 It wants about 16 GB of memory and is switched off by default on smaller PCs. It doesn't need a graphics card: on a recent laptop it answers in about 6 seconds on the processor alone, under a second with a graphics card. The larger `qwen3.5:9b` was no more accurate on AceDraw's jobs and took twice as long; pick another downloaded model in Settings if you want to try one.
+
+## Voice typing
+
+In **Tell the organisers something**, players can press **Speak instead** and say their note. It's written down on the club PC by [whisper.cpp](https://github.com/ggml-org/whisper.cpp) with the small English Whisper model (about 60 MB), separate from the AI assistant: it needs no internet, no Ollama and no graphics card, and the recording is deleted as soon as it's written down. The player checks the words and can change them before sending. It needs a microphone; without one, or without the speech files, the button doesn't show.
+
+`npm run speech` downloads the two parts into `vendor/speech` (not in the repository), checking each against a pinned SHA-256. `npm run dist` runs it first, so the installer carries them. `ACEDRAW_TEST_SPEECH=1 npx vitest run src/main/speech.test.ts` tries them on a short recorded sentence.
 
 ## Installing on Windows
 
