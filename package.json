@@ -18,7 +18,8 @@
     "dist": "npm run speech && electron-vite build && electron-builder --win",
     "icon": "electron scripts/make-icon.mjs",
     "seed": "tsx scripts/seed-test-data.ts",
-    "speech": "node scripts/fetch-speech.mjs"
+    "speech": "node scripts/fetch-speech.mjs",
+    "kit": "node scripts/make-kit.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

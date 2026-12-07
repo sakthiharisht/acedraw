@@ -48,11 +48,13 @@ The club's logo belongs to the club and isn't in this repository; choose it on t
 
 A small language model (Qwen3.5 4B) that [Ollama](https://ollama.com) runs on the club PC. AceDraw only talks to it on the PC itself (127.0.0.1): nothing goes over the internet. It suggests and a person confirms, and the draw never waits for it. Without it, everything works the same and you fill things in by hand.
 
-To set it up on the club PC (needs the internet once):
+To set it up on a PC with the internet:
 
 1. Install Ollama for Windows from ollama.com.
 2. Open AceDraw → Settings → AI assistant. AceDraw starts Ollama if it isn't running. Press **Download the model** (about 3 GB).
 3. When it says **Ready**, press **Try it**.
+
+The clubhouse has no internet, so the club PC gets the model on a USB stick: see the kit under Installing on Windows.
 
 It wants about 16 GB of memory and is switched off by default on smaller PCs. It doesn't need a graphics card: on a recent laptop it answers in about 6 seconds on the processor alone, under a second with a graphics card. The larger `qwen3.5:9b` was no more accurate on AceDraw's jobs and took twice as long; pick another downloaded model in Settings if you want to try one.
 
@@ -65,6 +67,8 @@ In **Tell the organisers something**, and in **Tell us in words** when a new pla
 ## Installing on Windows
 
 `npm run dist` builds `release/AceDraw-Setup-<version>.exe`. Run it on the club PC; it adds AceDraw to the Start menu and the desktop. The installer isn't code-signed yet, so Windows SmartScreen will warn the first time: choose **More info**, then **Run anyway**.
+
+The clubhouse has no internet, so everything goes over on a USB stick. `npm run kit -- <folder>` gathers it into one folder: the installer (voice typing is inside it), the AI assistant's model laid out as Ollama keeps it, and a READ-ME-FIRST.txt with the steps for the club PC. Add `--logo <file>` for the club's logo and `--ollama <OllamaSetup.exe>` for Ollama's installer from ollama.com. Copy the folder onto the stick. The club PC starts with an empty database: don't copy a test database across.
 
 ## Running it from source
 
