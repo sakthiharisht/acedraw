@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Choices and messages</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#1f6b45}a:hover{color:#17251d}
+button{font:inherit;color:inherit}
+.opt{min-height:52px;display:flex;align-items:center;gap:12px;padding:8px 14px;text-align:left;border-radius:10px;border:2px solid #cfcabd;background:#fff;font-size:16px;font-weight:600}
+.opt.on{border-color:#1f6b45;background:#e3efe7}
+.dot{flex:none;width:20px;height:20px;box-sizing:border-box;border-radius:50%;border:2px solid #7d8781;display:flex;align-items:center;justify-content:center}
+.on .dot{border-color:#1f6b45}
+.box{flex:none;width:20px;height:20px;box-sizing:border-box;border-radius:5px;border:2px solid #7d8781;display:flex;align-items:center;justify-content:center}
+.on .box{border-color:#1f6b45;background:#1f6b45}
+</style>
+</helmet>
+<div style="width: 1400px; min-height: 1040px; box-sizing: border-box; padding: 40px; background: #f6f4ef; color: #17251d; font-family: 'Segoe UI', system-ui, sans-serif; display: flex; flex-direction: column; gap: 24px">
+  <div>
+    <h1 style="margin: 0; font: 700 34px Bahnschrift, 'Barlow Semi Condensed', sans-serif">Choices and messages</h1>
+    <p style="margin: 6px 0 0; font-size: 16px; color: #4c5a52">One look for every choice in the app, and one rule for where messages go.</p>
+  </div>
+  <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px">
+    <section style="background: #fff; border: 1px solid #e2ded4; border-radius: 14px; padding: 24px; display: flex; flex-direction: column; gap: 12px">
+      <h2 style="margin: 0; font: 700 22px Bahnschrift, 'Barlow Semi Condensed', sans-serif">Pick one</h2>
+      <div style="font-size: 16px; font-weight: 600">Mixed doubles?</div>
+      <div role="radiogroup" aria-label="Mixed doubles?" style="display: flex; flex-direction: column; gap: 8px">
+        <button type="button" role="radio" aria-checked="true" class="opt on"><span class="dot"><span style="width: 10px; height: 10px; border-radius: 50%; background: #1f6b45"></span></span>Yes please</button>
+        <button type="button" role="radio" aria-checked="false" class="opt"><span class="dot"></span>No thanks</button>
+        <button type="button" role="radio" aria-checked="false" class="opt"><span class="dot"></span>Don't mind</button>
+      </div>
+      <div style="font-size: 14px; color: #4c5a52; margin-top: 4px">Short answers can sit side by side:</div>
+      <div role="radiogroup" aria-label="Singles today" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+        <button type="button" role="radio" aria-checked="true" class="opt on"><span class="dot"><span style="width: 10px; height: 10px; border-radius: 50%; background: #1f6b45"></span></span>Yes</button>
+        <button type="button" role="radio" aria-checked="false" class="opt"><span class="dot"></span>No singles</button>
+      </div>
+      <p style="margin: 4px 0 0; font-size: 15px; line-height: 1.45; color: #4c5a52">Rows at least 52 px tall, with a round mark. The picked one gets a green edge and fill, so it shows at a glance from a step back.</p>
+    </section>
+    <section style="background: #fff; border: 1px solid #e2ded4; border-radius: 14px; padding: 24px; display: flex; flex-direction: column; gap: 12px">
+      <h2 style="margin: 0; font: 700 22px Bahnschrift, 'Barlow Semi Condensed', sans-serif">Pick any</h2>
+      <div style="font-size: 16px; font-weight: 600">Happy to play…</div>
+      <div role="group" aria-label="Happy to play" style="display: flex; flex-direction: column; gap: 8px">
+        <button type="button" role="checkbox" aria-checked="true" class="opt on"><span class="box"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg></span>With stronger players</button>
+        <button type="button" role="checkbox" aria-checked="true" class="opt on"><span class="box"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg></span>With newer players</button>
+        <button type="button" role="checkbox" aria-checked="false" class="opt"><span class="box"></span>Singles, if a court is free</button>
+      </div>
+      <p style="margin: 4px 0 0; font-size: 15px; line-height: 1.45; color: #4c5a52">A square tick box says plainly what "on" means. Used wherever more than one can be picked: sign-up, Change for today, Add a player.</p>
+    </section>
+    <section style="background: #fff; border: 1px solid #e2ded4; border-radius: 14px; padding: 24px; display: flex; flex-direction: column; gap: 12px">
+      <h2 style="margin: 0; font: 700 22px Bahnschrift, 'Barlow Semi Condensed', sans-serif">Filled in by the assistant</h2>
+      <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
+        <span style="font-size: 16px; font-weight: 600">How long have you played tennis?</span>
+        <span style="display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: #fbf0d6; color: #6e4a00; font-size: 13px; font-weight: 600">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"></path></svg>From what you said</span>
+      </div>
+      <div role="radiogroup" aria-label="How long have you played tennis?" style="display: flex; flex-direction: column; gap: 8px">
+        <button type="button" role="radio" aria-checked="false" class="opt"><span class="dot"></span>Less than a year</button>
+        <button type="button" role="radio" aria-checked="false" class="opt"><span class="dot"></span>1 to 5 years</button>
+        <button type="button" role="radio" aria-checked="true" class="opt on"><span class="dot"><span style="width: 10px; height: 10px; border-radius: 50%; background: #1f6b45"></span></span>More than 5 years</button>
+      </div>
+      <p style="margin: 4px 0 0; font-size: 15px; line-height: 1.45; color: #4c5a52">A small tag beside the question, with no bar and no indent, so the answers stay lined up with every other question. Tapping a different answer removes the tag.</p>
+    </section>
+  </div>
+  <section style="background: #fff; border: 1px solid #e2ded4; border-radius: 14px; padding: 24px; display: flex; gap: 32px; align-items: flex-start">
+    <div style="flex: none; width: 600px; height: 300px; border-radius: 10px; overflow: hidden; border: 1px solid #cfcabd; background: #f6f4ef; display: flex; flex-direction: column" aria-label="A screen with a message just under the menu bar" role="img">
+      <div style="height: 44px; flex: none; background: #17251d; display: flex; align-items: center; gap: 18px; padding: 0 16px; color: #fff; font-size: 13px">
+        <strong style="font: 700 17px Bahnschrift, 'Barlow Semi Condensed', sans-serif; color: #d8e84a">AceDraw</strong>
+        <span style="background: #fff; color: #17251d; padding: 4px 10px; border-radius: 6px; font-weight: 600">Check in</span>
+        <span>Organiser</span><span>Players</span><span>Reports</span>
+      </div>
+      <div style="display: flex; justify-content: center; padding-top: 12px">
+        <div style="display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 16px; border-radius: 12px; background: #1f6b45; color: #fff; font-size: 14px; font-weight: 600; box-shadow: 0 6px 18px rgba(0,0,0,0.18)">
+          Welcome, Vik! You're checked in.
+          <span style="padding: 5px 10px; border: 1px solid rgba(255,255,255,0.6); border-radius: 8px">Change for today</span>
+          <span style="padding: 5px 10px; border: 1px solid rgba(255,255,255,0.6); border-radius: 8px">Undo</span>
+        </div>
+      </div>
+      <div style="flex: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 14px 16px">
+        <span style="background: #e3efe7; border-radius: 8px"></span><span style="background: #e3efe7; border-radius: 8px"></span><span style="background: #fff; border-radius: 8px"></span>
+        <span style="background: #fff; border-radius: 8px"></span><span style="background: #e3efe7; border-radius: 8px"></span><span style="background: #fff; border-radius: 8px"></span>
+      </div>
+    </div>
+    <div style="flex: 1; display: flex; flex-direction: column; gap: 12px">
+      <h2 style="margin: 0; font: 700 22px Bahnschrift, 'Barlow Semi Condensed', sans-serif">Messages</h2>
+      <ul style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; font-size: 16px; line-height: 1.45">
+        <li>Shown at the top of the screen it's about, just under the menu bar, where it never covers a button.</li>
+        <li>One at a time: a new message replaces the last one.</li>
+        <li>Cleared when you go to another screen, so a message from the Organiser screen never turns up on Players.</li>
+        <li>With a dialog open, it shows inside the dialog, under its title.</li>
+        <li>Stays about 6 seconds, or 10 when it has a button like Undo.</li>
+      </ul>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1400,"height":1040}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

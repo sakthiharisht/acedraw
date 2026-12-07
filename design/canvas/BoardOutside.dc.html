@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Outside board: a map of the courts</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#1f6b45}a:hover{color:#0c1a12}
+@keyframes dropIn{0%{opacity:0;transform:translateY(-60px)}12%{opacity:1;transform:none}100%{opacity:1;transform:none}}
+@keyframes riseIn{0%{opacity:0;transform:translateY(60px)}12%{opacity:1;transform:none}100%{opacity:1;transform:none}}
+.drop{animation:dropIn 8s cubic-bezier(.2,.7,.3,1) infinite both}
+.rise{animation:riseIn 8s cubic-bezier(.2,.7,.3,1) infinite both}
+</style>
+</helmet>
+<div style="width: 1280px; height: 720px; box-sizing: border-box; padding: 22px 36px 20px; background: #f3f5f0; color: #0c1a12; font-family: Bahnschrift, 'Barlow Semi Condensed', 'Segoe UI', sans-serif; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 14px; overflow: hidden">
+  <header style="display: flex; justify-content: space-between; align-items: baseline; border-bottom: 3px solid #d9ded5; padding-bottom: 10px">
+    <div style="font-size: 46px; font-weight: 700">Round 2</div>
+    <div style="font-size: 46px; font-weight: 700">Head to your court</div>
+  </header>
+
+  <section style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 18px; min-height: 0">
+    <sc-for list="{{courts}}" as="c" hint-placeholder-count="6">
+      <div style="display: flex; flex-direction: column; align-items: stretch; gap: 6px; min-height: 0">
+        <div style="display: flex; align-items: baseline; justify-content: center; gap: 8px">
+          <span style="font-size: 58px; font-weight: 700; line-height: 1; color: #1f6b45">{{c.num}}</span>
+          <sc-if value="{{c.singles}}" hint-placeholder-val="{{ false }}"><span style="font-size: 18px; font-weight: 600; color: #4c5a52">singles</span></sc-if>
+        </div>
+        <div style="position: relative; flex: 1; min-height: 0; border-radius: 10px; background: {{c.run}}; overflow: hidden">
+          <svg viewBox="0 0 1097 2377" preserveAspectRatio="none" aria-hidden="true" style="position: absolute; left: 12px; top: 14px; width: calc(100% - 24px); height: calc(100% - 28px); overflow: visible">
+            <rect x="0" y="0" width="1097" height="2377" fill="{{c.court}}"></rect>
+            <rect x="0" y="0" width="1097" height="2377" fill="none" stroke="#ffffff" stroke-width="2.5" vector-effect="non-scaling-stroke"></rect>
+            <line x1="137" y1="0" x2="137" y2="2377" stroke="#ffffff" stroke-width="2.5" vector-effect="non-scaling-stroke"></line>
+            <line x1="960" y1="0" x2="960" y2="2377" stroke="#ffffff" stroke-width="2.5" vector-effect="non-scaling-stroke"></line>
+            <line x1="137" y1="548" x2="960" y2="548" stroke="#ffffff" stroke-width="2.5" vector-effect="non-scaling-stroke"></line>
+            <line x1="137" y1="1829" x2="960" y2="1829" stroke="#ffffff" stroke-width="2.5" vector-effect="non-scaling-stroke"></line>
+            <line x1="548" y1="548" x2="548" y2="1829" stroke="#ffffff" stroke-width="2.5" vector-effect="non-scaling-stroke"></line>
+            <line x1="548" y1="0" x2="548" y2="40" stroke="#ffffff" stroke-width="2.5" vector-effect="non-scaling-stroke"></line>
+            <line x1="548" y1="2337" x2="548" y2="2377" stroke="#ffffff" stroke-width="2.5" vector-effect="non-scaling-stroke"></line>
+            <line x1="-60" y1="1188" x2="1157" y2="1188" stroke="#ffffff" stroke-width="5" vector-effect="non-scaling-stroke"></line>
+          </svg>
+          <div style="position: absolute; left: 6px; right: 6px; top: 14px; bottom: 14px; display: grid; grid-template-rows: repeat(2, minmax(0, 1fr))">
+            <div style="display: flex; flex-direction: column; justify-content: space-around; align-items: center">
+              <sc-for list="{{c.a}}" as="p" hint-placeholder-count="2">
+                <span class="drop" style="animation-delay: {{p.delay}}; max-width: 100%; box-sizing: border-box; padding: 2px 10px; border-radius: 8px; background: #ffffff; color: #0c1a12; font-size: 27px; font-weight: 700; white-space: nowrap; box-shadow: 0 2px 6px rgba(0,0,0,0.25)">{{p.name}}</span>
+              </sc-for>
+            </div>
+            <div style="display: flex; flex-direction: column; justify-content: space-around; align-items: center">
+              <sc-for list="{{c.b}}" as="p" hint-placeholder-count="2">
+                <span class="rise" style="animation-delay: {{p.delay}}; max-width: 100%; box-sizing: border-box; padding: 2px 10px; border-radius: 8px; background: #ffffff; color: #0c1a12; font-size: 27px; font-weight: 700; white-space: nowrap; box-shadow: 0 2px 6px rgba(0,0,0,0.25)">{{p.name}}</span>
+              </sc-for>
+            </div>
+          </div>
+        </div>
+      </div>
+    </sc-for>
+  </section>
+
+  <footer style="display: flex; align-items: baseline; gap: 14px; font-size: 22px">
+    <strong style="font-size: 16px; letter-spacing: 0.1em; color: #4c5a52">SITTING OUT</strong>
+    <span style="font-weight: 600">Ruby · Nora</span>
+    <span style="margin-left: auto; color: #4c5a52">Courts 6 to 1, as they sit: 1 to 4 synthetic, 5 and 6 hard</span>
+  </footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":720}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const draw = [
+      { a: ['Finn P', 'Lena'], b: ['Tama', 'Yasmin'] },
+      { a: ['Olivia', 'Liam'], b: ['Fran', 'Cara'] },
+      { a: ['Bella', 'Sam'], b: ['Xin', 'Zoe'] },
+      { a: ['Hemi', 'Grace Wang'], b: ['Finn W', 'Quinn'] },
+      { a: ['Dana', 'Cody'], b: ['Ivan', 'Dev'] },
+      { a: ['Jack'], b: ['Grace Walker'], singles: true },
+    ];
+    // Each court fills in after the one before, pairs stepping on from either end.
+    const team = (names, court, side) =>
+      names.map((name, i) => ({ name, delay: (0.3 + court * 0.3 + i * 0.12 + side * 0.15).toFixed(2) + 's' }));
+    return {
+      // Courts 1 to 4 are synthetic (green), 5 and 6 hard (blue); on the ground they run 6 to 1, left to right.
+      courts: draw
+        .map((d, court) => ({
+          num: court + 1,
+          singles: d.singles === true,
+          court: court < 4 ? '#2f7a4e' : '#2b679c',
+          run: court < 4 ? '#225b39' : '#275a40',
+          a: team(d.a, court, 0),
+          b: team(d.b, court, 1),
+        }))
+        .reverse(),
+    };
+  }
+}
+</script>
+</body>
+</html>

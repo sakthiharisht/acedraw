@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Later, optional: the games you like</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#1f6b45}a:hover{color:#17251d}
+button{font:inherit;color:inherit;cursor:pointer}
+textarea:focus{outline:none;border-color:#1f6b45 !important;box-shadow:0 0 0 3px #e3efe7}
+</style>
+</helmet>
+<div style="width: 760px; min-height: 900px; box-sizing: border-box; background: #fff; color: #17251d; font-family: 'Segoe UI', system-ui, sans-serif; display: flex; flex-direction: column">
+  <div style="flex: 1; padding: 32px 40px 28px; display: flex; flex-direction: column; gap: 22px">
+    <div style="display: flex; flex-direction: column; gap: 8px">
+      <div style="font-size: 13px; font-weight: 600; color: #4c5a52">Optional</div>
+    </div>
+    <div>
+      <h1 style="margin: 0; font: 700 32px Bahnschrift, 'Barlow Semi Condensed', sans-serif">The games you like</h1>
+      <p style="margin: 6px 0 0; font-size: 16px; color: #4c5a52">Skip anything you don't mind about. You can change it whenever you like.</p>
+    </div>
+    <sc-for list="{{groups}}" as="g" hint-placeholder-count="4">
+      <div role="{{g.role}}" aria-label="{{g.title}}" style="display: flex; flex-direction: column; gap: 8px">
+        <div>
+          <div style="font-size: 16px; font-weight: 600">{{g.title}}</div>
+          <sc-if value="{{g.help}}" hint-placeholder-val="{{false}}"><div style="font-size: 14px; color: #4c5a52; margin-top: 2px">{{g.help}}</div></sc-if>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+          <sc-for list="{{g.options}}" as="o" hint-placeholder-count="3">
+            <button type="button" role="{{g.itemRole}}" aria-checked="{{o.selected}}" onClick="{{o.pick}}" style="min-height: 52px; display: flex; align-items: center; gap: 12px; padding: 8px 14px; text-align: left; border-radius: 10px; border: 2px solid {{o.border}}; background: {{o.bg}}">
+              <span style="flex: none; width: 20px; height: 20px; box-sizing: border-box; border-radius: {{g.markRadius}}; border: 2px solid {{o.ring}}; background: {{o.markBg}}; display: flex; align-items: center; justify-content: center">
+                <sc-if value="{{o.showDot}}" hint-placeholder-val="{{false}}"><span style="width: 10px; height: 10px; border-radius: 50%; background: #1f6b45"></span></sc-if>
+                <sc-if value="{{o.showTick}}" hint-placeholder-val="{{false}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg></sc-if>
+              </span>
+              <span style="font-size: 16px; font-weight: 600">{{o.label}}</span>
+            </button>
+          </sc-for>
+        </div>
+      </div>
+    </sc-for>
+    <div style="display: flex; flex-direction: column; gap: 8px">
+      <label for="note" style="font-size: 16px; font-weight: 600">Anything the organisers should know?</label>
+      <textarea id="note" rows="2" placeholder="Optional, e.g. &quot;coming back after a knee op&quot;" style="box-sizing: border-box; padding: 12px 14px; font: 16px 'Segoe UI', system-ui, sans-serif; border: 2px solid #cfcabd; border-radius: 10px; resize: none"></textarea>
+    </div>
+  </div>
+  <div style="padding: 20px 40px; border-top: 1px solid #e2ded4; display: flex; align-items: center; justify-content: space-between">
+    <a href="#" style="height: 52px; padding: 0 22px; display: flex; align-items: center; border-radius: 10px; font-size: 17px; font-weight: 600; color: #17251d; text-decoration: none">Not now</a>
+    <a href="#" style="height: 52px; padding: 0 32px; display: flex; align-items: center; border-radius: 10px; background: #1f6b45; color: #fff; font-size: 17px; font-weight: 600; text-decoration: none">Save</a>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":760,"height":900}}'>
+const GROUPS = [
+  { key: 'style', title: 'What kind of games do you enjoy?', options: [['competitive', 'Hard-fought'], ['social', 'Relaxed'], ['either', 'Either is fine']] },
+  { key: 'happy', many: true, title: 'Happy to play…', help: 'Tick all that suit you.', options: [['stronger', 'With stronger players'], ['newer', 'With newer players'], ['singles', 'Singles, if a court is free']] },
+  { key: 'mixed', title: 'Mixed doubles?', options: [['yes', 'Yes please'], ['no', 'No thanks'], ['any', "Don't mind"]] },
+  { key: 'gender', title: 'Gender', help: "Only used to set up mixed, men's and ladies' doubles.", options: [['female', 'Woman'], ['male', 'Man'], ['skip', 'Rather not say']] },
+];
+
+class Component extends DCLogic {
+  constructor(...args) {
+    super(...args);
+    this.state = { style: 'either', happy: ['stronger', 'newer'], mixed: 'any', gender: null };
+  }
+  renderVals() {
+    const s = this.state;
+    return {
+      groups: GROUPS.map((g) => ({
+        title: g.title,
+        help: g.help || '',
+        role: g.many ? 'group' : 'radiogroup',
+        itemRole: g.many ? 'checkbox' : 'radio',
+        markRadius: g.many ? '5px' : '50%',
+        options: g.options.map(([v, label]) => {
+          const selected = g.many ? s[g.key].includes(v) : s[g.key] === v;
+          return {
+            label,
+            selected,
+            showDot: selected && !g.many,
+            showTick: selected && !!g.many,
+            border: selected ? '#1f6b45' : '#cfcabd',
+            bg: selected ? '#e3efe7' : '#ffffff',
+            ring: selected ? '#1f6b45' : '#7d8781',
+            markBg: selected && g.many ? '#1f6b45' : 'transparent',
+            pick: () =>
+              this.setState({
+                [g.key]: g.many ? (selected ? s[g.key].filter((x) => x !== v) : [...s[g.key], v]) : v,
+              }),
+          };
+        }),
+      })),
+    };
+  }
+}
+</script>
+</body>
+</html>
