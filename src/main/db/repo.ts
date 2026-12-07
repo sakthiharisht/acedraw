@@ -23,7 +23,7 @@ import {
   type StoredPlayer,
   type Suggestion,
 } from '../../shared/types';
-import { isStartingAnswers, startingLevel } from '../../shared/rating';
+import { isStartingAnswers, readStartingAnswers, startingLevel } from '../../shared/rating';
 import { transaction } from './database';
 
 type Row = Record<string, unknown>;
@@ -50,7 +50,7 @@ export class ClubRepo {
     const name = input.name.trim();
     if (!name) throw new Error('A player needs a name');
     if (input.level !== undefined && !(input.level >= 1 && input.level <= 9)) throw new Error('Grades run from C3 to A1');
-    if (input.answers !== undefined && !isStartingAnswers(input.answers)) throw new Error('Answer all four questions about your tennis');
+    if (input.answers !== undefined && !isStartingAnswers(input.answers)) throw new Error('Answer all the questions about your tennis');
     const id = randomUUID();
     const prefs = input.preferences ?? {};
     this.db
@@ -856,8 +856,7 @@ function toPlayer(r: Row): StoredPlayer {
 function readAnswers(json: unknown): StartingAnswers | null {
   if (typeof json !== 'string') return null;
   try {
-    const answers: unknown = JSON.parse(json);
-    return isStartingAnswers(answers) ? answers : null;
+    return readStartingAnswers(JSON.parse(json));
   } catch {
     return null;
   }

@@ -66,10 +66,20 @@ export type SelfRating = 'A' | 'B' | 'C';
 
 /** A new player's answers to the four starting questions; they set the starting grade (see shared/rating). */
 export interface StartingAnswers {
-  years: 'under-1' | '1-5' | 'over-5';
-  competition: 'none' | 'lower' | 'middle' | 'top';
   often: 'rarely' | 'weekly' | 'more';
+  competition: 'none' | 'lower' | 'middle' | 'top';
   rally: 'learning' | 'steady' | 'strong' | 'advanced';
+  /** When they last played competition. Only asked of someone who has. */
+  lastCompeted?: 'recent' | '5-10' | 'over-10';
+}
+
+/** What a player tells the club about the games they like, from the check-in screen. Each part is optional. */
+export interface PlayerLikes {
+  preferences?: Partial<PlayerPreferences>;
+  /** null: rather not say. */
+  gender?: Player['gender'] | null;
+  /** Passed to the organisers as a comment. */
+  note?: string;
 }
 
 /** What a player wants different for one session ("Change for today"): only what differs from their profile. */

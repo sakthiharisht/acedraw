@@ -27,6 +27,7 @@ import type {
   NewRule,
   OutdoorStyle,
   PlayerChanges,
+  PlayerLikes,
   PlayerProfile,
   PublishedRound,
   ReportPlayer,
@@ -560,6 +561,34 @@ export class ClubService {
       if (player.preferences[key as keyof PlayerPreferences] !== value) different[key] = value;
     }
     this.repo.setDayPreferences(session.id, playerId, different as Partial<PlayerPreferences>, this.iso());
+    this.refreshDraft();
+    this.changed();
+  }
+
+  /**
+   * The games a player likes, which they can tell the club from the check-in
+   * screen at any time: kept on their profile for every session. Only these
+   * can be changed there; a note goes to the organisers as a comment.
+   */
+  saveLikes(playerId: PlayerId, likes: PlayerLikes): void {
+    const player = this.repo.getPlayer(playerId);
+    if (!player?.active) throw new Error('That player is not on the club list');
+    const preferences: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(likes.preferences ?? {})) {
+      const allowed = PREFERENCE_VALUES[key as keyof PlayerPreferences] as readonly unknown[] | undefined;
+      if (!allowed?.includes(value)) throw new Error("That isn't something you can change here");
+      preferences[key] = value;
+    }
+    if (likes.gender !== undefined && likes.gender !== null && likes.gender !== 'female' && likes.gender !== 'male') {
+      throw new Error("That isn't something you can change here");
+    }
+    this.repo.updatePlayer(
+      playerId,
+      { preferences: preferences as Partial<PlayerPreferences>, ...(likes.gender !== undefined ? { gender: likes.gender } : {}) },
+      this.iso(),
+    );
+    const note = likes.note?.trim().slice(0, 500);
+    if (note) this.repo.addComment(playerId, this.today(), note, this.iso());
     this.refreshDraft();
     this.changed();
   }

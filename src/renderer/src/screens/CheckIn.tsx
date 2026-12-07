@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { GameStyle, PlayerId, PlayerPreferences } from '../../../engine/types';
-import type { ClubState, Feedback, ProfileGuess, StoredPlayer } from '../../../shared/types';
+import type { ClubState, Feedback, StoredPlayer } from '../../../shared/types';
 import { api, useNow } from '../api';
+import { PickAny, PickOne } from '../components/Choice';
+import { GamesYouLike } from '../components/Likes';
 import { Modal } from '../components/Modal';
 import { Grade } from '../components/Player';
-import { PlayerForm } from '../components/PlayerForm';
+import { SignUp } from '../components/SignUp';
 import { attempt, notify } from '../components/toast';
 import { clock, nameMatches } from '../format';
 
@@ -27,6 +29,7 @@ export function CheckIn({ state }: { state: ClubState }) {
   const [adding, setAdding] = useState(false);
   const [telling, setTelling] = useState(false);
   const [changing, setChanging] = useState<StoredPlayer | null>(null);
+  const [liking, setLiking] = useState<StoredPlayer | null>(null);
   const [justIn, setJustIn] = useState<PlayerId | null>(null);
   const [jumpTo, setJumpTo] = useState<string | null>(null);
   const [atLetter, setAtLetter] = useState<string | null>(null);
@@ -260,15 +263,34 @@ export function CheckIn({ state }: { state: ClubState }) {
           }}
         />
       )}
-      {changing && <ChangeForToday player={byId.get(changing.id) ?? changing} change={todays.get(changing.id)} onClose={() => setChanging(null)} />}
+      {changing && (
+        <ChangeForToday
+          player={byId.get(changing.id) ?? changing}
+          change={todays.get(changing.id)}
+          onClose={() => setChanging(null)}
+          onUsual={() => {
+            setLiking(byId.get(changing.id) ?? changing);
+            setChanging(null);
+          }}
+        />
+      )}
+      {liking && <GamesYouLike player={byId.get(liking.id) ?? liking} onClose={() => setLiking(null)} />}
       {telling && <TellUs players={state.players.filter((p) => p.active).sort(byName)} onClose={() => setTelling(false)} />}
       {adding && (
-        <AddYourself
+        <SignUp
           initialName={query.trim()}
           aiReady={state.ai.state === 'ready'}
           junior={who === 'juniors'}
           onClose={() => setAdding(false)}
-          onAdded={() => setQuery('')}
+          onAdded={(player) => {
+            setQuery('');
+            setAdding(false);
+            setJustIn(player.id);
+            notify(`Welcome to the club, ${firstName(player)}! You're checked in.`, 'good', {
+              label: 'The games you like',
+              run: () => setLiking(player),
+            });
+          }}
         />
       )}
     </div>
@@ -304,8 +326,7 @@ function LeaveDialog({ player, onClose, onChangeForToday }: { player: StoredPlay
     });
   };
   return (
-    <Modal onClose={onClose}>
-      <h2>Heading off, {firstName(player)}?</h2>
+    <Modal onClose={onClose} title={`Heading off, ${firstName(player)}?`}>
       <p>How were your games today? It helps us draw better matches next time.</p>
       <div className="choices">
         <button type="button" className="choice" onClick={() => void leave('too-easy')}>
@@ -366,10 +387,22 @@ function describeChange(change: Partial<PlayerPreferences>, player: StoredPlayer
 }
 
 /** "Change for today": something different for this session only. Their profile stays as it is. */
-function ChangeForToday({ player, change, onClose }: { player: StoredPlayer; change: Partial<PlayerPreferences> | undefined; onClose: () => void }) {
+function ChangeForToday({
+  player,
+  change,
+  onClose,
+  onUsual,
+}: {
+  player: StoredPlayer;
+  change: Partial<PlayerPreferences> | undefined;
+  onClose: () => void;
+  /** To change what they usually like instead, for every session. */
+  onUsual: () => void;
+}) {
   const usual = player.preferences;
   const [prefs, setPrefs] = useState<PlayerPreferences>({ ...usual, ...change });
-  const set = <K extends keyof PlayerPreferences>(key: K, value: PlayerPreferences[K]) => setPrefs((now) => ({ ...now, [key]: value }));
+  const set = <K extends keyof PlayerPreferences>(key: K, value: PlayerPreferences[K] | undefined) =>
+    value !== undefined && setPrefs((now) => ({ ...now, [key]: value }));
   const differs = (Object.keys(usual) as (keyof PlayerPreferences)[]).filter((key) => prefs[key] !== usual[key]);
   const usually = (key: keyof PlayerPreferences, text: string) =>
     differs.includes(key) ? <em className="usually">usually {text}</em> : null;
@@ -388,69 +421,67 @@ function ChangeForToday({ player, change, onClose }: { player: StoredPlayer; cha
     });
 
   return (
-    <Modal onClose={onClose}>
-      <h2>Anything different today, {firstName(player)}?</h2>
+    <Modal
+      wide
+      onClose={onClose}
+      title={`Anything different today, ${firstName(player)}?`}
+      footer={
+        <>
+          <button type="button" className="btn ghost" onClick={onUsual}>
+            Change what you usually like
+          </button>
+          <span className="grow" />
+          <button type="button" className="btn ghost big" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="button" className="btn primary big" disabled={differs.length === 0 && !change} onClick={() => void save()}>
+            {differs.length === 0 && change ? 'Back to my usual' : 'Save for today'}
+          </button>
+        </>
+      }
+    >
       <p>Just for today's games. Next time you're back to your usual.</p>
-
-      <div className="field">
-        <span>The games you'd like today {usually('gameStyle', STYLES.find(([v]) => v === usual.gameStyle)![1].toLowerCase())}</span>
-        <div className="toggle-row">
-          {STYLES.map(([value, label]) => (
-            <button key={value} type="button" className={`toggle ${prefs.gameStyle === value ? 'on' : ''}`} onClick={() => set('gameStyle', value)}>
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="field">
-        <span>
-          Happy to play today{' '}
-          {usually('playWithStronger', usual.playWithStronger ? 'with stronger players' : 'not with stronger players') ??
-            usually('playWithWeaker', usual.playWithWeaker ? 'with newer players' : 'not with newer players')}
-        </span>
-        <div className="toggle-row">
-          <button type="button" className={`toggle ${prefs.playWithStronger ? 'on' : ''}`} onClick={() => set('playWithStronger', !prefs.playWithStronger)}>
-            with stronger players
-          </button>
-          <button type="button" className={`toggle ${prefs.playWithWeaker ? 'on' : ''}`} onClick={() => set('playWithWeaker', !prefs.playWithWeaker)}>
-            with newer players
-          </button>
-        </div>
-      </div>
-
-      <div className="field">
-        <span>Singles if a court is free {usually('singles', usual.singles ? 'yes' : 'no')}</span>
-        <div className="toggle-row">
-          <button type="button" className={`toggle ${prefs.singles ? 'on' : ''}`} onClick={() => set('singles', true)}>
-            Yes
-          </button>
-          <button type="button" className={`toggle ${!prefs.singles ? 'on' : ''}`} onClick={() => set('singles', false)}>
-            No singles today
-          </button>
-        </div>
-      </div>
-
-      {player.gender && (
-        <div className="field">
-          <span>Doubles today {usually('doublesFormat', FORMATS.find(([v]) => v === usual.doublesFormat)![1].toLowerCase())}</span>
-          <div className="toggle-row">
-            {FORMATS.map(([value, label]) => (
-              <button key={value} type="button" className={`toggle ${prefs.doublesFormat === value ? 'on' : ''}`} onClick={() => set('doublesFormat', value)}>
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <div className="dialog-actions">
-        <button type="button" className="btn ghost" onClick={onClose}>
-          Cancel
-        </button>
-        <button type="button" className="btn primary" disabled={differs.length === 0 && !change} onClick={() => void save()}>
-          {differs.length === 0 && change ? 'Back to my usual' : 'Save for today'}
-        </button>
+      <div className="likes">
+        <PickOne
+          label={<>The games you'd like today {usually('gameStyle', STYLES.find(([v]) => v === usual.gameStyle)![1].toLowerCase())}</>}
+          columns={3}
+          options={STYLES.map(([value, label]) => ({ value, label }))}
+          value={prefs.gameStyle}
+          onChange={(v) => set('gameStyle', v)}
+        />
+        <PickAny
+          label={
+            <>
+              Happy to play today{' '}
+              {usually('playWithStronger', usual.playWithStronger ? 'with stronger players' : 'not with stronger players') ??
+                usually('playWithWeaker', usual.playWithWeaker ? 'with newer players' : 'not with newer players')}
+            </>
+          }
+          columns={2}
+          items={[
+            { key: 'stronger', label: 'With stronger players', on: prefs.playWithStronger, toggle: () => set('playWithStronger', !prefs.playWithStronger) },
+            { key: 'newer', label: 'With newer players', on: prefs.playWithWeaker, toggle: () => set('playWithWeaker', !prefs.playWithWeaker) },
+          ]}
+        />
+        <PickOne
+          label={<>Singles if a court is free {usually('singles', usual.singles ? 'yes' : 'no')}</>}
+          columns={2}
+          options={[
+            { value: true, label: 'Yes' },
+            { value: false, label: 'No singles today' },
+          ]}
+          value={prefs.singles}
+          onChange={(v) => set('singles', v)}
+        />
+        {player.gender && (
+          <PickOne
+            label={<>Doubles today {usually('doublesFormat', FORMATS.find(([v]) => v === usual.doublesFormat)![1].toLowerCase())}</>}
+            columns={3}
+            options={FORMATS.map(([value, label]) => ({ value, label }))}
+            value={prefs.doublesFormat}
+            onChange={(v) => set('doublesFormat', v)}
+          />
+        )}
       </div>
     </Modal>
   );
@@ -471,8 +502,7 @@ function TellUs({ players, onClose }: { players: StoredPlayer[]; onClose: () => 
     });
 
   return (
-    <Modal onClose={onClose}>
-      <h2>Tell the organisers something</h2>
+    <Modal onClose={onClose} title="Tell the organisers something">
       {!who ? (
         <>
           <p>Something about your games, who you'd like to play with, or anything else. First, who are you?</p>
@@ -508,79 +538,6 @@ function TellUs({ players, onClose }: { players: StoredPlayer[]; onClose: () => 
           </div>
         </>
       )}
-    </Modal>
-  );
-}
-
-function AddYourself({
-  initialName,
-  aiReady,
-  junior,
-  onClose,
-  onAdded,
-}: {
-  initialName: string;
-  aiReady: boolean;
-  /** Someone adding themselves at a junior session is a junior. */
-  junior: boolean;
-  onClose: () => void;
-  onAdded: () => void;
-}) {
-  const [words, setWords] = useState('');
-  const [guess, setGuess] = useState<ProfileGuess | undefined>();
-  const [reading, setReading] = useState(false);
-
-  const fillIn = () =>
-    attempt(async () => {
-      setReading(true);
-      try {
-        const answer = await api.aiFillProfile(words);
-        setGuess(answer);
-        if (Object.keys(answer).length === 0) notify("We couldn't pick anything out of that. Fill in the form below.", 'info');
-      } finally {
-        setReading(false);
-      }
-    });
-
-  return (
-    <Modal onClose={onClose}>
-      <h2>Welcome!</h2>
-      <p>Add yourself once and you'll be on the list from now on.</p>
-      <PlayerForm
-        mode="kiosk"
-        prefill={guess}
-        afterName={
-          aiReady && (
-            <div className="tell-us">
-              <label className="field">
-                <span>Tell us about your tennis</span>
-                <small className="help">
-                  Optional. In your own words, like "Played interclub years ago, back after a knee op, just want fun games". We'll fill in the form for you to
-                  check.
-                </small>
-                <textarea className="input" rows={2} maxLength={1000} value={words} onChange={(e) => setWords(e.target.value)} />
-              </label>
-              <button type="button" className="btn" disabled={reading || words.trim().length < 4} onClick={() => void fillIn()}>
-                {reading ? 'Reading…' : 'Fill in the form for me'}
-              </button>
-              {guess && Object.keys(guess).length > 0 && (
-                <p className="field-note">Filled in from what you said and marked in gold. Check each one and change anything that isn't right.</p>
-              )}
-            </div>
-          )
-        }
-        initialName={initialName}
-        submitLabel="Add me and check in"
-        onCancel={onClose}
-        onSubmit={(player) =>
-          attempt(async () => {
-            await api.addPlayer({ ...player, junior }, true);
-            notify(`Welcome to the club, ${player.name.trim().split(/\s+/)[0]}! You're checked in.`, 'good');
-            onAdded();
-            onClose();
-          }).then(() => undefined)
-        }
-      />
     </Modal>
   );
 }

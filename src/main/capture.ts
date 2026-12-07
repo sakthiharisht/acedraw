@@ -241,27 +241,39 @@ export async function runCapture(
     run(`document.querySelector('[data-letter="${letter}"] .result:not(.here)')?.click()`),
   );
   await shot(main, '01b-checkin-tapped', 250);
-  await click('.toast-action', 1); // Undo
+  await click('.message-action', 1); // Undo
   await shot(main, '01c-checkin-undone');
   await type('.search', 'b');
   await shot(main, '02-checkin-search');
   await type('.search', 'Zara');
   await click('.prompt .btn');
-  // The four questions: over 5 years, lower-grade competition, weekly, pace and placement.
-  for (const answer of [2, 4, 8, 12]) await click('.dialog .question .choice', answer);
-  await shot(main, '03-add-yourself');
-  await run(`document.querySelector('.starting-grade').scrollIntoView({ block: 'center' })`);
-  await click('.dialog .toggle-row .toggle', 0); // woman
-  await click('.dialog .field-pair .field:nth-child(2) .toggle', 0); // mixed: yes
-  await shot(main, '03a-add-yourself-grade');
+  // Signing up: name, three questions, then check it over.
+  await shot(main, '03-signup-name');
+  await click('.dialog-footer .btn.primary');
+  await click('.dialog-footer .btn.primary'); // Next with nothing answered: each question says so
+  await shot(main, '03a-signup-tennis-unanswered');
+  // Weekly, club or lower-grade competition, steady with pace; then when: in the last 5 years.
+  await click('.dialog .questions > .pick .opt', 1);
+  await click('.dialog .pick-pair > .pick:first-child .opt', 1);
+  await click('.dialog .pick-pair > .pick:last-child .opt', 2);
+  await click('.dialog .questions > .pick:last-child .opt', 0);
+  await shot(main, '03b-signup-tennis');
+  await click('.dialog-footer .btn.primary');
+  await shot(main, '03c-signup-check');
+  await click('.dialog-footer .btn.primary');
+  await shot(main, '03d-signed-up', 300);
+  // The games you like, from the welcome message.
+  await click('.message-action');
+  await click('.dialog .opt', 1); // relaxed
+  await shot(main, '03e-games-you-like');
   await escape();
   await type('.search', '');
   await click('.here-row', 2);
   await shot(main, '04-leaving');
   // Staying, but relaxed games and no singles today.
   await click('.dialog .leave-change');
-  await click('.dialog .toggle-row .toggle', 1);
-  await click('.dialog .toggle-row .toggle', 6);
+  await click('.dialog .opt', 1);
+  await click('.dialog .opt', 6);
   await shot(main, '04a-change-for-today');
   await click('.dialog .btn.primary');
   await shot(main, '04b-changed-for-today', 300);
@@ -290,7 +302,8 @@ export async function runCapture(
   await go('players');
   await shot(main, '12-players');
   await click('.players-bar .btn.primary');
-  await click('.grade-grid .choice', 3);
+  await type('.dialog .input.large', 'Mere Tane');
+  await click('.dialog .opt', 3);
   await shot(main, '13-add-player');
   await escape();
   await go('settings');
@@ -381,11 +394,13 @@ export async function runCapture(
     await go('checkin');
     await click('.checkin-head .btn.primary');
     await wait(400);
-    await type('.dialog .input.large', 'Margaret Ellis');
-    await type('.tell-us textarea', 'Played interclub years ago, back after a knee op, just want fun games. Happy to play anyone, not singles though.');
-    await click('.tell-us .btn');
-    if (await waitFor('.field.filled', 90)) await shot(main, '23-signup-ai', 1200);
-    await click('.dialog .btn.ghost');
+    await type('.dialog .input.huge', 'Margaret Ellis');
+    await click('.dialog-footer .btn.primary');
+    await click('.in-words .btn');
+    await type('.in-words textarea', 'Played interclub years ago, back after a knee op, just want fun games. Happy to play anyone, not singles though.');
+    await click('.in-words .btn.primary');
+    if (await waitFor('.from-words', 90)) await shot(main, '23-signup-ai', 1200);
+    await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
   }
 
   // A player at a glance: one of the four from the quick sessions.

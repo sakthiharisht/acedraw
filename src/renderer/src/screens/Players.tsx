@@ -4,7 +4,7 @@ import { describeAnswers } from '../../../shared/rating';
 import type { ClubState, PlayerChanges, PlayerProfile, StoredPlayer } from '../../../shared/types';
 import { api } from '../api';
 import { Modal } from '../components/Modal';
-import { PlayerForm } from '../components/PlayerForm';
+import { AddPlayerDialog } from '../components/PlayerForm';
 import { attempt, notify } from '../components/toast';
 import { grade, GRADES, playersById } from '../format';
 
@@ -232,45 +232,12 @@ function BlurInput({
 /** Always available: opens the new-player form. */
 function AddPlayer({ here }: { here: boolean }) {
   const [open, setOpen] = useState(false);
-  const [checkIn, setCheckIn] = useState(false);
-  const [junior, setJunior] = useState(false);
   return (
     <>
       <button type="button" className="btn primary" onClick={() => setOpen(true)}>
         + Add player
       </button>
-      {open && (
-        <Modal onClose={() => setOpen(false)}>
-          <h2>Add a player</h2>
-          <p>Grades you set here count as confirmed.</p>
-          <PlayerForm
-            mode="organiser"
-            submitLabel="Add player"
-            onCancel={() => setOpen(false)}
-            onSubmit={(player) =>
-              attempt(async () => {
-                await api.addPlayer({ ...player, junior }, here && checkIn);
-                notify(`Added ${player.name.trim()}${here && checkIn ? ' and checked them in' : ''}`, 'good');
-                setOpen(false);
-              }).then(() => undefined)
-            }
-            extra={
-              <>
-                <label className="check-label">
-                  <input type="checkbox" className="check" checked={junior} onChange={(e) => setJunior(e.target.checked)} />
-                  Junior: plays at junior sessions
-                </label>
-                {here && (
-                  <label className="check-label">
-                    <input type="checkbox" className="check" checked={checkIn} onChange={(e) => setCheckIn(e.target.checked)} />
-                    Check them in for today too
-                  </label>
-                )}
-              </>
-            }
-          />
-        </Modal>
-      )}
+      {open && <AddPlayerDialog here={here} onClose={() => setOpen(false)} />}
     </>
   );
 }
@@ -298,8 +265,7 @@ function ProfileDialog({ player: p, state, onClose }: { player: StoredPlayer; st
   ].join('; ');
 
   return (
-    <Modal onClose={onClose}>
-      <h2>{p.name}</h2>
+    <Modal wide onClose={onClose} title={p.name}>
       <p>At a glance, from the last six weeks.</p>
       {!profile ? (
         <div className="muted">Loading…</div>

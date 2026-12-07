@@ -11,6 +11,7 @@ import type {
   NoteReading,
   OutdoorStyle,
   PlayerChanges,
+  PlayerLikes,
   PlayerProfile,
   ProfileGuess,
   ScreenInfo,
@@ -33,6 +34,8 @@ export interface ClubActions {
   changeForToday(playerId: PlayerId, preferences: Partial<PlayerPreferences> | null): void;
   /** Something a player tells the organisers on the feedback screen, at any time. */
   leaveComment(playerId: PlayerId, comment: string): void;
+  /** The games a player likes, kept on their profile; from the check-in screen. */
+  saveLikes(playerId: PlayerId, likes: PlayerLikes): void;
   addPlayer(input: NewPlayer, checkIn: boolean): StoredPlayer;
   updatePlayer(id: PlayerId, changes: PlayerChanges): StoredPlayer;
   /** A player at a glance, from the last six weeks. */
@@ -108,6 +111,7 @@ export const ACTION_NAMES: ActionName[] = [
   'undoCheckIn',
   'changeForToday',
   'leaveComment',
+  'saveLikes',
   'addPlayer',
   'updatePlayer',
   'playerProfile',

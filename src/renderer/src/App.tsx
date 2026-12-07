@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ClubState } from '../../shared/types';
 import { api, useClubLogo, useClubState, useNow, useRoute } from './api';
 import { PinPad } from './components/PinPad';
-import { attempt, notify, Toasts } from './components/toast';
+import { attempt, clearMessage, Messages, notify } from './components/toast';
 import { clock } from './format';
 import { Board } from './screens/Board';
 import { CheckIn } from './screens/CheckIn';
@@ -51,6 +51,9 @@ function Main({ route, state }: { route: string; state: ClubState }) {
   const tab = TABS.find((t) => t.route === route) ?? TABS[0];
   const reviewCount = state.suggestions.length;
   const needsPin = tab.organiser && state.organiserPinSet && !unlocked;
+
+  // A message is about the screen it was shown on.
+  useEffect(() => clearMessage(), [tab.route]);
 
   useEffect(() => {
     const touch = () => (lastActive.current = Date.now());
@@ -109,6 +112,7 @@ function Main({ route, state }: { route: string; state: ClubState }) {
           )}
         </div>
       </header>
+      <Messages />
       <main className="page">
         {needsPin ? (
           <PinPad onUnlock={() => setUnlocked(true)} />
@@ -126,7 +130,6 @@ function Main({ route, state }: { route: string; state: ClubState }) {
           <CheckIn state={state} />
         )}
       </main>
-      <Toasts />
     </div>
   );
 }

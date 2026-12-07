@@ -3,6 +3,7 @@ import type { CourtId, PlayerId } from '../../../engine/types';
 import type { ClubState, DrawRule, NewRule, NoteReading, RuleKind, StoredPlayer } from '../../../shared/types';
 import { api } from '../api';
 import { playersById } from '../format';
+import { PickOne } from './Choice';
 import { attempt, notify } from './toast';
 
 const KINDS: { kind: RuleKind; label: string }[] = [
@@ -198,13 +199,7 @@ function RuleBuilder({ state }: { state: ClubState }) {
   return (
     <form className="rule-builder" onSubmit={(e) => void add(e)}>
       <span className="hint">{state.ai.state === 'ready' ? 'Or add one by hand:' : 'Add a request:'}</span>
-      <div className="toggle-row">
-        {KINDS.map((k) => (
-          <button key={k.kind} type="button" className={`toggle ${kind === k.kind ? 'on' : ''}`} onClick={() => setKind(k.kind)}>
-            {k.label}
-          </button>
-        ))}
-      </div>
+      <PickOne compact options={KINDS.map((k) => ({ value: k.kind, label: k.label }))} value={kind} onChange={(k) => k && setKind(k)} />
       <select className="input" value={first} onChange={(e) => setFirst(e.target.value)}>
         {options}
       </select>
@@ -223,14 +218,15 @@ function RuleBuilder({ state }: { state: ClubState }) {
         </select>
       )}
       {kind !== 'court' && (
-        <div className="toggle-row">
-          <button type="button" className={`toggle ${!always ? 'on' : ''}`} onClick={() => setAlways(false)}>
-            Today
-          </button>
-          <button type="button" className={`toggle ${always ? 'on' : ''}`} onClick={() => setAlways(true)}>
-            Every session
-          </button>
-        </div>
+        <PickOne
+          compact
+          options={[
+            { value: false, label: 'Today' },
+            { value: true, label: 'Every session' },
+          ]}
+          value={always}
+          onChange={(v) => v !== undefined && setAlways(v)}
+        />
       )}
       <button type="submit" className="btn primary" disabled={!ready}>
         Add

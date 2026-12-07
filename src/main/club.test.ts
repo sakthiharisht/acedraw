@@ -654,11 +654,11 @@ describe('a player at a glance', () => {
 describe('new players and changes for today', () => {
   it('starts a new player at the grade their answers give, for an organiser to confirm', () => {
     const { club } = setup();
-    const answers = { years: 'over-5', competition: 'middle', often: 'weekly', rally: 'strong' } as const;
+    const answers = { often: 'weekly', competition: 'middle', rally: 'strong', lastCompeted: 'recent' } as const;
     const ann = club.addPlayer({ name: 'Ann Lee', selfRating: 'B', answers }, true);
     expect(ann).toMatchObject({ level: startingLevel(answers), provisional: true, startingAnswers: answers });
     expect(ann.level).toBe(7);
-    expect(() => club.addPlayer({ name: 'Bo Ng', selfRating: 'B', answers: { ...answers, rally: 'brilliant' } as never }, true)).toThrow(/four questions/);
+    expect(() => club.addPlayer({ name: 'Bo Ng', selfRating: 'B', answers: { ...answers, rally: 'brilliant' } as never }, true)).toThrow(/the questions/);
     // Without answers, the A, B or C still works.
     expect(club.addPlayer({ name: 'Cy Ra', selfRating: 'C' }, false)).toMatchObject({ level: 2, startingAnswers: null });
   });
@@ -688,6 +688,24 @@ describe('new players and changes for today', () => {
     vi.setSystemTime(new Date('2026-12-15T18:00:00+13:00'));
     club.checkIn(ann);
     expect(club.getState().changesForToday).toEqual([]);
+  });
+
+  it('keeps the games a player likes on their profile, and passes their note to the organisers', () => {
+    const { club, repo } = setup();
+    const [ann] = addPlayers(club, 1);
+    club.saveLikes(ann!.id, { preferences: { gameStyle: 'social', singles: true }, gender: 'female', note: ' Back after a knee op ' });
+    const saved = repo.getPlayer(ann!.id)!;
+    expect(saved.preferences).toMatchObject({ gameStyle: 'social', singles: true });
+    expect(saved.gender).toBe('female');
+    expect(club.playerProfile(ann!.id).comments.map((c) => c.comment)).toEqual(['Back after a knee op']);
+    // Rather not say clears it.
+    club.saveLikes(ann!.id, { gender: null });
+    expect(repo.getPlayer(ann!.id)!.gender).toBeUndefined();
+    // Nothing else about a player can be changed from the check-in screen.
+    expect(() => club.saveLikes(ann!.id, { preferences: { level: 9 } as never })).toThrow(/isn't something/);
+    expect(() => club.saveLikes(ann!.id, { preferences: { gameStyle: 'wild' } as never })).toThrow(/isn't something/);
+    expect(() => club.saveLikes(ann!.id, { gender: 'robot' as never })).toThrow(/isn't something/);
+    expect(repo.getPlayer(ann!.id)!.level).toBe(saved.level);
   });
 
   it('only takes changes for today from someone checked in, and only things they can change', () => {

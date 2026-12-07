@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { AiStatus, BoardKind, ClubState, ScreenInfo, SessionFor, SessionTime, SessionType } from '../../../shared/types';
 import { api, useClubLogo } from '../api';
+import { PickAny, PickOne } from '../components/Choice';
 import { attempt, notify } from '../components/toast';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -79,26 +80,29 @@ export function Settings({ state }: { state: ClubState }) {
         <h2>Colours</h2>
         <p>For the top bar, buttons and the players' board.</p>
         <div className="theme-choices">
-          {(
-            [
-              ['green', 'Court green', ['#17251d', '#1f6b45', '#d8e84a']],
-              ['navy', 'Navy and gold', ['#062134', '#39729b', '#ffcb05']],
-            ] as const
-          ).map(([theme, label, swatches]) => (
-            <button
-              key={theme}
-              type="button"
-              className={`choice ${state.theme === theme ? 'on' : ''}`}
-              onClick={() => void attempt(() => api.setTheme(theme))}
-            >
-              <span className="swatches">
-                {swatches.map((c) => (
-                  <span key={c} style={{ background: c }} />
-                ))}
-              </span>
-              {label}
-            </button>
-          ))}
+          <PickOne
+            columns={2}
+            options={(
+              [
+                ['green', 'Court green', ['#17251d', '#1f6b45', '#d8e84a']],
+                ['navy', 'Navy and gold', ['#062134', '#39729b', '#ffcb05']],
+              ] as const
+            ).map(([theme, label, swatches]) => ({
+              value: theme,
+              label: (
+                <span className="theme-label">
+                  <span className="swatches">
+                    {swatches.map((c) => (
+                      <span key={c} style={{ background: c }} />
+                    ))}
+                  </span>
+                  {label}
+                </span>
+              ),
+            }))}
+            value={state.theme}
+            onChange={(theme) => theme && void attempt(() => api.setTheme(theme))}
+          />
         </div>
       </div>
 
@@ -292,13 +296,7 @@ function SessionTypeEditor({ type, state, isDefault }: { type: SessionType; stat
       </div>
       <div className="session-type-row">
         <span className="label">For</span>
-        <div className="toggle-row">
-          {WHO.map((w) => (
-            <button key={w.who} type="button" className={`toggle ${draft.who === w.who ? 'on' : ''}`} onClick={() => set({ who: w.who })}>
-              {w.label}
-            </button>
-          ))}
-        </div>
+        <PickOne compact options={WHO.map((w) => ({ value: w.who, label: w.label }))} value={draft.who} onChange={(who) => who && set({ who })} />
       </div>
       <div className="session-type-row">
         <span className="label">Rounds</span>
@@ -314,13 +312,7 @@ function SessionTypeEditor({ type, state, isDefault }: { type: SessionType; stat
       </div>
       <div className="session-type-row">
         <span className="label">Courts</span>
-        <div className="toggle-row">
-          {state.courts.map((c) => (
-            <button key={c.id} type="button" className={`toggle ${draft.courts.includes(c.id) ? 'on' : ''}`} onClick={() => toggleCourt(c.id)}>
-              {c.name}
-            </button>
-          ))}
-        </div>
+        <PickAny compact items={state.courts.map((c) => ({ key: c.id, label: c.name, on: draft.courts.includes(c.id), toggle: () => toggleCourt(c.id) }))} />
         <span className="hint">{draft.courts.length === 0 ? 'None chosen: every court' : ''}</span>
       </div>
       <div className="session-type-row times">
@@ -409,18 +401,12 @@ function ScreensCard({ state }: { state: ClubState }) {
               {s.main ? (
                 <span className="hint">AceDraw's main window</span>
               ) : (
-                <div className="toggle-row">
-                  {BOARD_CHOICES.map((c) => (
-                    <button
-                      key={c.label}
-                      type="button"
-                      className={`toggle ${s.shows === c.shows ? 'on' : ''}`}
-                      onClick={() => void attempt(() => api.setScreenUse(s.id, c.shows)).then(look)}
-                    >
-                      {c.label}
-                    </button>
-                  ))}
-                </div>
+                <PickOne
+                  compact
+                  options={BOARD_CHOICES.map((c) => ({ value: (c.shows ?? 'none') as BoardKind | 'none', label: c.label }))}
+                  value={(s.shows ?? 'none') as BoardKind | 'none'}
+                  onChange={(shows) => shows && void attempt(() => api.setScreenUse(s.id, shows === 'none' ? null : shows)).then(look)}
+                />
               )}
             </li>
           ))}
@@ -429,14 +415,15 @@ function ScreensCard({ state }: { state: ClubState }) {
       {screens && extra.length === 0 && <p className="hint">Only this PC's screen is plugged in. Plug in the TV or the big screen and it shows up here.</p>}
       <div className="session-type-row">
         <span className="label">Outdoor board</span>
-        <div className="toggle-row">
-          <button type="button" className={`toggle ${state.outdoorStyle === 'light' ? 'on' : ''}`} onClick={() => void attempt(() => api.setOutdoorStyle('light'))}>
-            Light, for sunshine
-          </button>
-          <button type="button" className={`toggle ${state.outdoorStyle === 'dark' ? 'on' : ''}`} onClick={() => void attempt(() => api.setOutdoorStyle('dark'))}>
-            Dark, for shade or dusk
-          </button>
-        </div>
+        <PickOne
+          compact
+          options={[
+            { value: 'light' as const, label: 'Light, for sunshine' },
+            { value: 'dark' as const, label: 'Dark, for shade or dusk' },
+          ]}
+          value={state.outdoorStyle}
+          onChange={(style) => style && void attempt(() => api.setOutdoorStyle(style))}
+        />
         <button type="button" className="btn small" onClick={() => void openOutdoor()}>
           Open the outdoor board
         </button>

@@ -38,12 +38,12 @@ const PROFILE_SCHEMA = {
 
 const PROFILE_SYSTEM = `You help a new member of a tennis club sign up for social doubles. Read what they say about their tennis and fill in their profile.
 Answer with JSON only. Use null for anything they don't say. Never guess: the player checks every answer.
-years, competition, often and rally: for each, words = their own words that answer it, copied exactly, or "" if they say nothing about it; answer = null when words is "". The same words can answer several: "total beginner" answers years, competition and rally; "back after a knee op" answers often; "played interclub years ago" answers years and competition.
-years: how long they have played. under-1 = less than a year, or a total beginner; 1-5 = one to five years; over-5 = more than five years, or anything they did years ago or at school.
+often, competition, rally and lastCompeted: for each, words = their own words that answer it, copied exactly, or "" if they say nothing about it; answer = null when words is "". The same words can answer several: "total beginner" answers competition and rally; "back after a knee op" answers often; "played premier interclub 20 years ago" answers competition and lastCompeted.
 competition: the highest competition they have played. none = never, or a total beginner; lower = club tournaments, or interclub with no grade given; middle = mid-grade interclub, such as division 2 or 3; top = premier or top-grade interclub, representative or higher.
+lastCompeted: when they last played competition, only if they have. recent = now, or in the last 5 years; 5-10 = 5 to 10 years ago; over-10 = more than 10 years ago, or at school or university long ago. "Years ago" with no number doesn't say which: null.
 often: how often they play now. rarely = rarely, or getting back after a break or injury; weekly = about once a week; more = two or more times a week.
 rally: how they hit or rally. learning = still learning to keep the ball going, or a total beginner; steady = steady at an easy pace; strong = pace or placement; advanced = pace, spin and control together.
-Exercise, fun or an injury alone says nothing about these four.
+Exercise, fun or an injury alone says nothing about these.
 playWithStronger / playWithWeaker: whether they're happy to share a court with stronger or weaker (newer) players. Happy to play anyone, or don't mind who with, means true for both.
 gameStyle: competitive = wants hard-fought games; social = relaxed games for fun or exercise; either = says they don't mind.
 singles: only if they mention singles.
@@ -74,6 +74,8 @@ export function profileTask(words: string): AiTask<ProfileGuess> {
         const option = q.options.find((o) => o.value === said?.answer);
         if (option && said?.words?.trim()) answers[q.key] = option.value;
       }
+      // "When" only goes with competition they have played.
+      if (!answers.competition || answers.competition === 'none') delete answers.lastCompeted;
       if (Object.keys(answers).length > 0) guess.answers = answers as Partial<StartingAnswers>;
       if (typeof a.playWithStronger === 'boolean') guess.playWithStronger = a.playWithStronger;
       if (typeof a.playWithWeaker === 'boolean') guess.playWithWeaker = a.playWithWeaker;

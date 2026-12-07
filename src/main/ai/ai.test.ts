@@ -64,7 +64,7 @@ describe('reading a note', () => {
 describe('a new player\'s words', () => {
   it('keeps only what they said', () => {
     const guess = profileTask('x').read({
-      years: { words: 'played for years', answer: 'over-5' },
+      lastCompeted: { words: 'until last season', answer: 'recent' },
       competition: { words: 'interclub', answer: 'lower' },
       often: { words: '', answer: 'weekly' },
       rally: { words: 'hit hard', answer: 'brilliant' },
@@ -76,7 +76,7 @@ describe('a new player\'s words', () => {
       note: ' back after a knee operation ',
     });
     expect(guess).toEqual({
-      answers: { years: 'over-5', competition: 'lower' },
+      answers: { lastCompeted: 'recent', competition: 'lower' },
       playWithStronger: true,
       gameStyle: 'social',
       mixed: true,
@@ -84,9 +84,27 @@ describe('a new player\'s words', () => {
     });
   });
 
+  it('keeps "when" only with competition they have played', () => {
+    const read = (competition: string | null) =>
+      profileTask('x').read({
+        competition: { words: competition ? 'some words' : '', answer: competition },
+        lastCompeted: { words: 'twenty years ago', answer: 'over-10' },
+        playWithStronger: null,
+        playWithWeaker: null,
+        gameStyle: null,
+        singles: null,
+        doublesFormat: null,
+        note: '',
+      });
+    expect(read('top').answers).toEqual({ competition: 'top', lastCompeted: 'over-10' });
+    expect(read('none').answers).toEqual({ competition: 'none' });
+    expect(read(null).answers).toBeUndefined();
+  });
+
   it('asks the model for an answer to every starting question', () => {
     const schema = profileTask('x').schema as { properties: Record<string, unknown>; required: string[] };
-    expect(schema.required).toEqual(expect.arrayContaining(['years', 'competition', 'often', 'rally']));
+    expect(schema.required).toEqual(expect.arrayContaining(['often', 'competition', 'rally', 'lastCompeted']));
+    expect(schema.required).not.toContain('years');
     expect(schema.properties.rally).toMatchObject({
       properties: { answer: { anyOf: [{ type: 'string', enum: ['learning', 'steady', 'strong', 'advanced'] }, { type: 'null' }] } },
     });

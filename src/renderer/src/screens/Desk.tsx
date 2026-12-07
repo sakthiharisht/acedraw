@@ -249,10 +249,12 @@ export function Desk({ state }: { state: ClubState }) {
       {drag.dragging && <div className="drag-ghost" style={{ left: drag.dragging.x, top: drag.dragging.y }}>{drag.dragging.item.label}</div>}
       {confirmEnd && <EndNight onClose={() => setConfirmEnd(false)} />}
       {confirmPublish && state.current && (
-        <Modal onClose={() => setConfirmPublish(false)}>
+        <Modal
+          onClose={() => setConfirmPublish(false)}
+          title={state.current.startedAt ? `Round ${state.current.number} is still on` : `Round ${state.current.number} hasn't started yet`}
+        >
           {state.current.startedAt ? (
             <>
-              <h2>Round {state.current.number} is still on</h2>
               <p>
                 Publishing now ends round {state.current.number} early and puts round {nextNumber} on the board. Usually
                 you'd wait for the bell.
@@ -260,7 +262,6 @@ export function Desk({ state }: { state: ClubState }) {
             </>
           ) : (
             <>
-              <h2>Round {state.current.number} hasn't started yet</h2>
               <p>
                 Round {state.current.number} is on the board, but its timer hasn't started. Publishing now takes it down and
                 puts round {nextNumber} up instead.
@@ -493,8 +494,7 @@ function CurrentRound({ state, onEndNight }: { state: ClubState; onEndNight: () 
 
 function EndNight({ onClose }: { onClose: () => void }) {
   return (
-    <Modal onClose={onClose}>
-      <h2>End today's session?</h2>
+    <Modal onClose={onClose} title="End today's session?">
       <p>Everyone still here is checked out and the draft is cleared. Today's matches are saved for next week's draws, and a backup is made.</p>
       <div className="dialog-actions">
         <button type="button" className="btn ghost" onClick={onClose}>

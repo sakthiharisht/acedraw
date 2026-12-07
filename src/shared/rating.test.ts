@@ -1,44 +1,77 @@
 import { describe, expect, it } from 'vitest';
-import { describeAnswers, isStartingAnswers, startingLevel } from './rating';
+import { asksWhen, describeAnswers, isStartingAnswers, readStartingAnswers, startingLevel } from './rating';
 import type { StartingAnswers } from './types';
 
-const answers = (years: StartingAnswers['years'], competition: StartingAnswers['competition'], often: StartingAnswers['often'], rally: StartingAnswers['rally']) => ({
-  years,
-  competition,
-  often,
-  rally,
-});
+const answers = (
+  often: StartingAnswers['often'],
+  competition: StartingAnswers['competition'],
+  rally: StartingAnswers['rally'],
+  lastCompeted?: StartingAnswers['lastCompeted'],
+): StartingAnswers => ({ often, competition, rally, ...(lastCompeted ? { lastCompeted } : {}) });
 
-describe('starting grade from the four questions', () => {
+describe('starting grade from the questions', () => {
   it('runs from C3 for a beginner to A1 for a top player', () => {
-    expect(startingLevel(answers('under-1', 'none', 'rarely', 'learning'))).toBe(1);
-    expect(startingLevel(answers('over-5', 'top', 'more', 'advanced'))).toBe(9);
+    expect(startingLevel(answers('rarely', 'none', 'learning'))).toBe(1);
+    expect(startingLevel(answers('more', 'top', 'advanced', 'recent'))).toBe(9);
   });
 
   it('puts typical newcomers where an organiser would', () => {
-    // A regular social player of some years: the middle of B.
-    expect(startingLevel(answers('over-5', 'lower', 'weekly', 'steady'))).toBe(5);
-    // Plays a lot but has never competed and is still steady at an easy pace: B3.
-    expect(startingLevel(answers('1-5', 'none', 'more', 'steady'))).toBe(4);
-    // A former top-grade player coming back: an A, but not the top of it.
-    expect(startingLevel(answers('over-5', 'top', 'rarely', 'strong'))).toBe(7);
-    // Getting back into it after a long break, never competed: a C.
-    expect(startingLevel(answers('over-5', 'none', 'rarely', 'learning'))).toBe(3);
+    // A regular social player who rallies steadily: B3, the bottom of the middle grades.
+    expect(startingLevel(answers('weekly', 'none', 'steady'))).toBe(4);
+    // The same, but plays club tournaments too: B2.
+    expect(startingLevel(answers('weekly', 'lower', 'steady', 'recent'))).toBe(5);
+    // Plays mid-grade interclub now, with pace: A3.
+    expect(startingLevel(answers('weekly', 'middle', 'strong', 'recent'))).toBe(7);
+    // Getting back into it, never competed, still learning: C3.
+    expect(startingLevel(answers('rarely', 'none', 'learning'))).toBe(1);
+  });
+
+  it('counts competition less after 5 years, and less again after 10', () => {
+    // A top-grade player coming back after a break.
+    expect(startingLevel(answers('rarely', 'top', 'strong', 'recent'))).toBe(7);
+    expect(startingLevel(answers('rarely', 'top', 'strong', '5-10'))).toBe(6);
+    expect(startingLevel(answers('rarely', 'top', 'strong', 'over-10'))).toBe(5);
+    // Club tournaments long ago count for nothing, and never below nothing.
+    expect(startingLevel(answers('weekly', 'lower', 'steady', 'over-10'))).toBe(startingLevel(answers('weekly', 'none', 'steady')));
+  });
+
+  it('asks when only of someone who has played competition', () => {
+    expect(asksWhen({ competition: 'none' })).toBe(false);
+    expect(asksWhen({})).toBe(false);
+    expect(asksWhen({ competition: 'lower' })).toBe(true);
+    expect(isStartingAnswers(answers('weekly', 'middle', 'strong', '5-10'))).toBe(true);
+    expect(isStartingAnswers(answers('weekly', 'none', 'strong'))).toBe(true);
+    // Competition without when, or when without competition, isn't a full set.
+    expect(isStartingAnswers(answers('weekly', 'middle', 'strong'))).toBe(false);
+    expect(isStartingAnswers(answers('weekly', 'none', 'strong', 'recent'))).toBe(false);
   });
 
   it('needs an answer to every question, from its own choices', () => {
-    expect(isStartingAnswers(answers('1-5', 'middle', 'weekly', 'strong'))).toBe(true);
-    expect(isStartingAnswers({ years: '1-5', competition: 'middle', often: 'weekly' })).toBe(false);
-    expect(isStartingAnswers({ years: '1-5', competition: 'middle', often: 'weekly', rally: 'brilliant' })).toBe(false);
+    expect(isStartingAnswers({ often: 'weekly', competition: 'none' })).toBe(false);
+    expect(isStartingAnswers({ often: 'weekly', competition: 'none', rally: 'brilliant' })).toBe(false);
+    expect(isStartingAnswers({ often: 'weekly', competition: 'lower', rally: 'steady', lastCompeted: 'ages ago' })).toBe(false);
     expect(isStartingAnswers(null)).toBe(false);
   });
 
+  it('still reads the answers of players who joined before "when" was asked', () => {
+    expect(readStartingAnswers({ years: 'over-5', competition: 'middle', often: 'weekly', rally: 'strong' })).toEqual({
+      often: 'weekly',
+      competition: 'middle',
+      rally: 'strong',
+    });
+    expect(readStartingAnswers({ often: 'weekly', competition: 'middle', rally: 'strong', lastCompeted: '5-10' })).toEqual(
+      answers('weekly', 'middle', 'strong', '5-10'),
+    );
+    expect(readStartingAnswers({ often: 'weekly', competition: 'middle' })).toBeNull();
+    expect(readStartingAnswers('weekly')).toBeNull();
+  });
+
   it('describes the answers for the organiser', () => {
-    expect(describeAnswers(answers('over-5', 'middle', 'weekly', 'strong'))).toEqual([
-      'played over 5 years',
-      'mid-grade interclub',
+    expect(describeAnswers(answers('weekly', 'middle', 'strong', '5-10'))).toEqual([
       'plays weekly',
+      'mid-grade interclub 5 to 10 years ago',
       'rallies with pace and placement',
     ]);
+    expect(describeAnswers(answers('rarely', 'none', 'learning'))).toEqual(['plays rarely', 'no competition', 'still learning to rally']);
   });
 });
