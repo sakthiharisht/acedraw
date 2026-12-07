@@ -145,9 +145,9 @@ export async function runSeededCapture(club: ClubService, main: BrowserWindow, i
   club.setOutdoorStyle('light');
   await shot(inside, '41-board-time', 1200);
   await shot(inside, '41a-board-time-later', 6000);
-  // The organiser gets on with the next round: after its 20 seconds, TIME gives way to the welcome screen.
+  // The organiser gets on with the next round, and TIME gives way to the welcome screen.
   club.makeDraft(true);
-  await shot(inside, '41b-board-next-round', 13000);
+  await shot(inside, '41b-board-next-round', 1500);
   await shot(outdoor, '40a-outdoor-next-round', 500);
   // A short round, so it starts in its last two minutes, when the clock turns.
   club.updateSessionType(club.sessionType().id, { roundMinutes: 2 });

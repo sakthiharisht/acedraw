@@ -36,10 +36,8 @@ describe('after the bell', () => {
     expect(restingAfter(early, null, at('19:16:00'))).toBe(true);
   });
 
-  it('rests sooner once the organiser changes the next draft, but not before 20 seconds of TIME', () => {
-    const working = iso('19:22:05');
-    expect(restingAfter(round(), working, at('19:22:10'))).toBe(false);
-    expect(restingAfter(round(), working, at('19:22:20'))).toBe(true);
+  it('rests as soon as the organiser changes the next draft', () => {
+    expect(restingAfter(round(), iso('19:22:02'), at('19:22:02'))).toBe(true);
   });
 
   it('pays no attention to changes made before the bell', () => {

@@ -11,13 +11,12 @@ export const ENDING_MS = LAST_MINUTES * 60_000;
 
 /** After the bell, how long the boards show "TIME" before going back to the welcome screen. */
 const TIME_SHOWN_MS = 60_000;
-/** The least it shows, even when the organiser gets straight on with the next round. */
-const TIME_SHOWN_AT_LEAST_MS = 20_000;
 
 /**
  * True once a finished round has had its moment: a minute after the bell, or
- * sooner when the organiser starts changing the next draft. The boards then go
- * back to the welcome screen until the next round goes up.
+ * as soon as the organiser starts changing the next draft, since they're the
+ * one who knows the night has moved on. The boards then go back to the welcome
+ * screen until the next round goes up.
  */
 export function restingAfter(round: PublishedRound, draftChangedAt: string | null, now: number): boolean {
   const end = round.endedAt ?? round.endsAt;
@@ -25,5 +24,5 @@ export function restingAfter(round: PublishedRound, draftChangedAt: string | nul
   const since = now - Date.parse(end);
   if (since < 0) return false;
   const working = draftChangedAt !== null && Date.parse(draftChangedAt) > Date.parse(end);
-  return since >= TIME_SHOWN_MS || (working && since >= TIME_SHOWN_AT_LEAST_MS);
+  return working || since >= TIME_SHOWN_MS;
 }
