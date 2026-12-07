@@ -72,7 +72,7 @@ export function OutdoorBoard({ state }: { state: ClubState }) {
                 singles={match?.kind === 'singles'}
                 sides={match ? [team(match.teams[0], order, 0), team(match.teams[1], order, 1)] : undefined}
               >
-                {!match && <span className="court-free">Free</span>}
+                {!match && <span className="pitch-free">Free</span>}
               </CourtView>
             </div>
           );

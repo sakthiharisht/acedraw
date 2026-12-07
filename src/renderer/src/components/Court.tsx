@@ -17,7 +17,7 @@ const SERVICE = 640;
 /** One line of the court, turned on its end for an upright court. */
 function Line({ upright, from, to, net }: { upright: boolean; from: [number, number]; to: [number, number]; net?: boolean }) {
   const [x1, y1, x2, y2] = upright ? [from[1], from[0], to[1], to[0]] : [...from, ...to];
-  return <line x1={x1} y1={y1} x2={x2} y2={y2} className={net ? 'court-net' : undefined} vectorEffect="non-scaling-stroke" />;
+  return <line x1={x1} y1={y1} x2={x2} y2={y2} className={net ? 'pitch-net' : undefined} vectorEffect="non-scaling-stroke" />;
 }
 
 function Lines({ upright }: { upright: boolean }) {
@@ -32,7 +32,7 @@ function Lines({ upright }: { upright: boolean }) {
   ];
   const [w, h] = upright ? [WIDE, LONG] : [LONG, WIDE];
   return (
-    <svg className="court-lines" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true">
+    <svg className="pitch-lines" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true">
       <rect x={0} y={0} width={w} height={h} vectorEffect="non-scaling-stroke" />
       {lines.map(([x1, y1, x2, y2], i) => (
         <Line key={i} upright={upright} from={[x1, y1]} to={[x2, y2]} />
@@ -55,19 +55,19 @@ export interface CourtViewProps {
 
 export function CourtView({ surface, singles = false, upright = false, sides, children }: CourtViewProps) {
   return (
-    <div className={`court ${surface}${upright ? ' upright' : ''}${singles ? ' singles' : ''}`}>
-      <div className="court-area">
+    <div className={`pitch ${surface}${upright ? ' upright' : ''}${singles ? ' singles' : ''}`}>
+      <div className="pitch-area">
         {singles && (
           <>
-            <div className="court-alley first" />
-            <div className="court-alley second" />
+            <div className="pitch-alley first" />
+            <div className="pitch-alley second" />
           </>
         )}
         <Lines upright={upright} />
         {sides && (
           <>
-            <div className="court-side">{sides[0]}</div>
-            <div className="court-side">{sides[1]}</div>
+            <div className="pitch-side">{sides[0]}</div>
+            <div className="pitch-side">{sides[1]}</div>
           </>
         )}
         {children}
@@ -82,7 +82,7 @@ export function CourtView({ surface, singles = false, upright = false, sides, ch
  */
 export function CourtName({ name, walkOn, from, delay }: { name: string; walkOn: boolean; from: 'left' | 'right' | 'top' | 'bottom'; delay: number }) {
   return (
-    <span className={`court-name${walkOn ? ` walk-on from-${from}` : ''}`} style={{ '--delay': `${delay.toFixed(2)}s` } as CSSProperties}>
+    <span className={`pitch-name${walkOn ? ` walk-on from-${from}` : ''}`} style={{ '--delay': `${delay.toFixed(2)}s` } as CSSProperties}>
       {name}
     </span>
   );

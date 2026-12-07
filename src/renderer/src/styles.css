@@ -2899,7 +2899,7 @@ table.plain .num {
  * swings at time, and a ball rallies before the first round.
  */
 
-.court {
+.pitch {
   --surface: #2f7a4e;
   --run: #225b39;
   position: relative;
@@ -2911,12 +2911,12 @@ table.plain .num {
   overflow: hidden;
 }
 
-.court.hard {
+.pitch.hard {
   --surface: #2b679c;
   --run: #275a40;
 }
 
-.court-area {
+.pitch-area {
   position: absolute;
   inset: 8% 4%;
   display: grid;
@@ -2925,21 +2925,21 @@ table.plain .num {
 }
 
 /* Synthetic grass, brushed in strips. */
-.court.synthetic .court-area {
+.pitch.synthetic .pitch-area {
   background-image: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.045) 0 6.25%, transparent 6.25% 12.5%);
 }
 
-.court.upright .court-area {
+.pitch.upright .pitch-area {
   inset: 2.5% 7%;
   grid-template-columns: none;
   grid-template-rows: repeat(2, minmax(0, 1fr));
 }
 
-.court.upright.synthetic .court-area {
+.pitch.upright.synthetic .pitch-area {
   background-image: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.045) 0 6.25%, transparent 6.25% 12.5%);
 }
 
-.court-lines {
+.pitch-lines {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -2950,13 +2950,13 @@ table.plain .num {
   stroke-width: max(2px, 0.26vh);
 }
 
-.court-lines .court-net {
+.pitch-lines .pitch-net {
   stroke: #ffffff;
   stroke-width: max(4px, 0.5vh);
 }
 
 /* In singles the tramlines are out. */
-.court-alley {
+.pitch-alley {
   position: absolute;
   left: 0;
   right: 0;
@@ -2964,32 +2964,32 @@ table.plain .num {
   background: rgba(6, 20, 12, 0.4);
 }
 
-.court-alley.first {
+.pitch-alley.first {
   top: 0;
 }
 
-.court-alley.second {
+.pitch-alley.second {
   bottom: 0;
 }
 
-.court.upright .court-alley {
+.pitch.upright .pitch-alley {
   top: 0;
   bottom: 0;
   width: 12.5%;
   height: auto;
 }
 
-.court.upright .court-alley.first {
+.pitch.upright .pitch-alley.first {
   left: 0;
   right: auto;
 }
 
-.court.upright .court-alley.second {
+.pitch.upright .pitch-alley.second {
   left: auto;
   right: 0;
 }
 
-.court-side {
+.pitch-side {
   position: relative;
   min-width: 0;
   min-height: 0;
@@ -3000,12 +3000,12 @@ table.plain .num {
   padding: 0 3cqw;
 }
 
-.court.upright .court-side {
+.pitch.upright .pitch-side {
   padding: 2cqh 0;
 }
 
 /* Names are sized so the longest on the board fits its half: --name-em is its width with the tag around it. */
-.court-name {
+.pitch-name {
   max-width: 100%;
   padding: 0.04em 0.4em;
   border-radius: 0.25em;
@@ -3017,27 +3017,27 @@ table.plain .num {
   text-overflow: ellipsis;
 }
 
-.court.upright .court-name {
+.pitch.upright .pitch-name {
   font-size: min(6.4cqh, calc(84cqw / var(--name-em, 6)));
 }
 
-.court-name.walk-on {
+.pitch-name.walk-on {
   animation: walk-on 0.7s cubic-bezier(0.2, 0.7, 0.3, 1) var(--delay, 0s) both;
 }
 
-.court-name.from-left {
+.pitch-name.from-left {
   --from: translateX(-2.5em);
 }
 
-.court-name.from-right {
+.pitch-name.from-right {
   --from: translateX(2.5em);
 }
 
-.court-name.from-top {
+.pitch-name.from-top {
   --from: translateY(-2em);
 }
 
-.court-name.from-bottom {
+.pitch-name.from-bottom {
   --from: translateY(2em);
 }
 
@@ -3048,7 +3048,7 @@ table.plain .num {
   }
 }
 
-.court-free {
+.pitch-free {
   position: absolute;
   inset: 0;
   display: grid;
@@ -3059,7 +3059,7 @@ table.plain .num {
   color: rgba(255, 255, 255, 0.78);
 }
 
-.court.upright .court-free {
+.pitch.upright .pitch-free {
   font-size: min(5cqh, 18cqw);
 }
 
@@ -3705,7 +3705,7 @@ table.plain .num {
   color: var(--out-quiet);
 }
 
-.outdoor .court-name {
+.outdoor .pitch-name {
   background: #ffffff;
   color: #0c1a12;
   font-weight: 700;
@@ -3764,7 +3764,7 @@ table.plain .num {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .court-name.walk-on,
+  .pitch-name.walk-on,
   .rally-ball,
   .rally-lift,
   .rally-mark,

@@ -129,7 +129,7 @@ export function Board({ state }: { state: ClubState }) {
                 singles={match?.kind === 'singles'}
                 sides={match ? [team(match.teams[0], index, 0), team(match.teams[1], index, 1)] : undefined}
               >
-                {!match && <span className="court-free">Free</span>}
+                {!match && <span className="pitch-free">Free</span>}
               </CourtView>
             </div>
           );
