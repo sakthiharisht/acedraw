@@ -3851,6 +3851,76 @@ table.plain .num {
   color: var(--out-quiet);
 }
 
+/*
+ * The boards change with the round. Walking on: the court numbers stand out,
+ * for finding your court. Playing: the time left takes over, big enough to
+ * read from the far end of a court mid-rally; the courts shrink to make room.
+ */
+.board.walking .board-court h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 0.9vw;
+  font-size: 4.4vh;
+  line-height: 1;
+}
+
+.board.walking .board-court-num {
+  font-size: 10vh;
+  letter-spacing: 0;
+}
+
+.board.walking .board-court h3 small {
+  margin-left: 0.4vw;
+}
+
+.board.playing .board-head {
+  align-items: center;
+}
+
+.board.playing .board-clock {
+  font-size: 30vh;
+  line-height: 0.8;
+  letter-spacing: -0.01em;
+}
+
+.board.playing .board-ends {
+  font-size: 3.4vh;
+}
+
+.board.playing .timeline {
+  height: 4.4vh;
+}
+
+.board.playing .timeline-ball {
+  width: 4.4vh;
+  height: 4.4vh;
+  margin-left: -2.2vh;
+}
+
+.outdoor.walking .outdoor-num {
+  font-size: 15vh;
+}
+
+.outdoor.walking .outdoor-num small {
+  font-size: 3.4vh;
+}
+
+.outdoor.playing .outdoor-head {
+  height: 36vh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+
+.outdoor.playing .outdoor-clock {
+  font-size: 33vh;
+  line-height: 0.8;
+  letter-spacing: -0.01em;
+}
+
+.outdoor.playing .outdoor-num {
+  font-size: 6vh;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pitch-name.walk-on,
   .rally-ball,

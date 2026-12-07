@@ -8,7 +8,8 @@ import { clock, courtNumber, playersById, shortNames } from '../format';
 /**
  * The big screen by the courts: a map of the courts in the order they sit,
  * with first names on each side of the net. Read-only. The inside board rings
- * the bell; this one shows it swinging.
+ * the bell; this one shows it swinging. Before the timer starts the court
+ * numbers stand out; once it's running the time left takes the top of the screen.
  */
 export function OutdoorBoard({ state }: { state: ClubState }) {
   const now = useNow(250);
@@ -35,6 +36,7 @@ export function OutdoorBoard({ state }: { state: ClubState }) {
   const started = round.endsAt !== null;
   const left = round.endsAt ? Date.parse(round.endsAt) - now : 0;
   const finished = round.endedAt !== null || (started && left <= 0);
+  const stage = finished ? 'finished' : started ? 'playing' : 'walking';
 
   const byCourt = new Map(round.courts.map((c) => [c.courtId, c]));
   // The courts as they are on the ground: the club sets which end court 1 is at.
@@ -48,7 +50,7 @@ export function OutdoorBoard({ state }: { state: ClubState }) {
     ));
 
   return (
-    <div className={`${className}${finished ? ' finished' : ''}`} style={{ '--name-em': fit } as CSSProperties}>
+    <div className={`${className} ${stage}`} style={{ '--name-em': fit } as CSSProperties}>
       <header className="outdoor-head">
         <div className="outdoor-round">Round {round.number}</div>
         <div className={`outdoor-clock${started ? '' : ' waiting'}`}>{finished ? '' : started ? clock(left) : 'Head to your court'}</div>

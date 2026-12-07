@@ -10,6 +10,8 @@ import { clock, playersById, shortNames } from '../format';
  * The board on the second monitor inside the clubhouse. Read-only. Each court
  * is drawn as a court with each pair on their own side of the net; names walk
  * on when a round goes up, a ball runs along the timer, and the bell swings at time.
+ * Before the timer starts the court numbers stand out, for finding your court;
+ * once it's running the time left does, for players already on court.
  */
 export function Board({ state }: { state: ClubState }) {
   const now = useNow(250);
@@ -58,6 +60,7 @@ export function Board({ state }: { state: ClubState }) {
   const started = round.endsAt !== null;
   const left = round.endsAt ? Date.parse(round.endsAt) - now : 0;
   const finished = round.endedAt !== null || (started && left <= 0);
+  const stage = finished ? 'finished' : started ? 'playing' : 'walking';
   const length = round.startedAt && round.endsAt ? Date.parse(round.endsAt) - Date.parse(round.startedAt) : 0;
   const progress = length > 0 ? Math.min(1, Math.max(0, 1 - left / length)) : 0;
 
@@ -70,7 +73,7 @@ export function Board({ state }: { state: ClubState }) {
     ));
 
   return (
-    <div className={`board${finished ? ' finished' : ''}`} style={{ '--name-em': fit } as CSSProperties}>
+    <div className={`board ${stage}`} style={{ '--name-em': fit } as CSSProperties}>
       <header className="board-head">
         <div className="board-title">
           {logo && <img className="board-logo" src={logo} alt={state.clubName} />}
@@ -121,7 +124,7 @@ export function Board({ state }: { state: ClubState }) {
           return (
             <div key={c.id} className="board-court">
               <h3>
-                {c.name}
+                <CourtTitle name={c.name} />
                 {match?.kind === 'singles' && <small>Singles</small>}
               </h3>
               <CourtView
@@ -156,6 +159,11 @@ export function Board({ state }: { state: ClubState }) {
       )}
     </div>
   );
+}
+
+/** A court's name with its number picked out, to be made big while players find their court. */
+function CourtTitle({ name }: { name: string }) {
+  return name.split(/(\d+)/).map((part, i) => (i % 2 === 1 ? <span key={i} className="board-court-num">{part}</span> : part));
 }
 
 function time(iso: string | null): string {
