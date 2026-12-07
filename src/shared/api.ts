@@ -70,6 +70,8 @@ export interface ClubActions {
   downloadAiModel(): void | Promise<void>;
   /** What a new player said about their tennis, as answers for the sign-up form. */
   aiFillProfile(words: string): ProfileGuess | Promise<ProfileGuess>;
+  /** A short recording (16 kHz mono WAV) written down on this PC. */
+  transcribe(audio: Uint8Array): string | Promise<string>;
   /** An organiser's note, as rules for them to confirm. */
   aiReadNote(note: string): NoteReading | Promise<NoteReading>;
   setClubName(name: string): void;
@@ -137,6 +139,7 @@ export const ACTION_NAMES: ActionName[] = [
   'checkAi',
   'downloadAiModel',
   'aiFillProfile',
+  'transcribe',
   'aiReadNote',
   'setClubName',
   'chooseClubLogo',

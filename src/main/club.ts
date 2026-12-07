@@ -110,6 +110,7 @@ export class ClubService {
   private readonly changeListeners = new Set<Listener>();
   private readonly bellListeners = new Set<Listener>();
   private aiStatus: AiStatus;
+  private voiceTyping = false;
   private readingComments = false;
 
   constructor(
@@ -169,6 +170,7 @@ export class ClubService {
         .reverse()
         .map(({ at: _, ...c }) => c),
       ai: this.aiStatus,
+      voiceTyping: this.voiceTyping,
       outdoorStyle: this.repo.getSetting<OutdoorStyle>('outdoorStyle', 'light'),
     };
   }
@@ -523,6 +525,12 @@ export class ClubService {
     const next = { ...this.aiSettings(), ...changes };
     if (!next.model.trim()) throw new Error('Choose a model');
     this.repo.setSetting('ai', next);
+    this.changed();
+  }
+
+  /** Whether voice typing is installed, so the screens know whether to offer it. */
+  setVoiceTyping(ready: boolean): void {
+    this.voiceTyping = ready;
     this.changed();
   }
 

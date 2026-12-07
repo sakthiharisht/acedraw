@@ -15,9 +15,10 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "sim": "tsx scripts/simulate.ts",
-    "dist": "electron-vite build && electron-builder --win",
+    "dist": "npm run speech && electron-vite build && electron-builder --win",
     "icon": "electron scripts/make-icon.mjs",
-    "seed": "tsx scripts/seed-test-data.ts"
+    "seed": "tsx scripts/seed-test-data.ts",
+    "speech": "node scripts/fetch-speech.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

@@ -7,6 +7,7 @@ import { GamesYouLike } from '../components/Likes';
 import { Modal } from '../components/Modal';
 import { Grade } from '../components/Player';
 import { SignUp } from '../components/SignUp';
+import { SpeakButton } from '../components/Speak';
 import { attempt, notify } from '../components/toast';
 import { clock, nameMatches } from '../format';
 
@@ -275,7 +276,7 @@ export function CheckIn({ state }: { state: ClubState }) {
         />
       )}
       {liking && <GamesYouLike player={byId.get(liking.id) ?? liking} onClose={() => setLiking(null)} />}
-      {telling && <TellUs players={state.players.filter((p) => p.active).sort(byName)} onClose={() => setTelling(false)} />}
+      {telling && <TellUs players={state.players.filter((p) => p.active).sort(byName)} voice={state.voiceTyping} onClose={() => setTelling(false)} />}
       {adding && (
         <SignUp
           initialName={query.trim()}
@@ -488,10 +489,11 @@ function ChangeForToday({
 }
 
 /** The feedback screen: anyone on the list can tell the organisers something, at any time. */
-function TellUs({ players, onClose }: { players: StoredPlayer[]; onClose: () => void }) {
+function TellUs({ players, voice, onClose }: { players: StoredPlayer[]; /** Voice typing is set up. */ voice: boolean; onClose: () => void }) {
   const [query, setQuery] = useState('');
   const [who, setWho] = useState<StoredPlayer | null>(null);
   const [words, setWords] = useState('');
+  const box = useRef<HTMLTextAreaElement>(null);
   const matches = query.trim() ? players.filter((p) => nameMatches(p.name, query)).slice(0, 8) : [];
 
   const send = () =>
@@ -524,10 +526,30 @@ function TellUs({ players, onClose }: { players: StoredPlayer[]; onClose: () => 
       ) : (
         <>
           <p>
-            Hi {firstName(who)}. Write it in your own words, like "No singles for me this month" or "I'd love more hard-fought games". The organisers
-            read every one.
+            Hi {firstName(who)}. {voice ? 'Say it or type it' : 'Write it'} in your own words, like "No singles for me this month" or "I'd love more
+            hard-fought games". The organisers read every one.
           </p>
-          <textarea className="input" rows={4} autoFocus maxLength={500} value={words} onChange={(e) => setWords(e.target.value)} />
+          {voice && (
+            <div className="speak-row">
+              <SpeakButton
+                onText={(text) => {
+                  setWords((now) => (now.trim() ? `${now.trim()} ${text}` : text).slice(0, 500));
+                  box.current?.focus();
+                }}
+              />
+              <span className="muted">Written down on this PC for you to check. Nothing is recorded or kept.</span>
+            </div>
+          )}
+          <textarea
+            ref={box}
+            className="input"
+            rows={4}
+            autoFocus={!voice}
+            maxLength={500}
+            value={words}
+            placeholder={voice ? 'Or type it here' : undefined}
+            onChange={(e) => setWords(e.target.value)}
+          />
           <div className="dialog-actions">
             <button type="button" className="btn ghost" onClick={() => setWho(null)}>
               That's not me

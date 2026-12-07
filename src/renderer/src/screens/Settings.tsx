@@ -110,7 +110,7 @@ export function Settings({ state }: { state: ClubState }) {
 
       <ScreensCard state={state} />
 
-      <AiCard ai={state.ai} />
+      <AiCard ai={state.ai} voice={state.voiceTyping} />
 
       <div className="card">
         <h2>Organiser PIN</h2>
@@ -145,7 +145,7 @@ export function Settings({ state }: { state: ClubState }) {
 
 const TRY_WORDS = 'Played interclub years ago, back after a knee op, just want fun games. Happy to play anyone.';
 
-function AiCard({ ai }: { ai: AiStatus }) {
+function AiCard({ ai, voice }: { ai: AiStatus; /** Voice typing is installed. */ voice: boolean }) {
   const [trial, setTrial] = useState<{ seconds: number; answer: string } | null>(null);
   const [trying, setTrying] = useState(false);
   const smallPc = ai.memoryGb < 15;
@@ -227,6 +227,15 @@ function AiCard({ ai }: { ai: AiStatus }) {
           <div className="muted">Answered in {trial.seconds.toFixed(1)} seconds.</div>
         </div>
       )}
+      <h3 className="voice-title">Voice typing</h3>
+      <p>
+        Lets players say their note in "Tell the organisers something" instead of typing it. It's written down on this PC by a small speech model,
+        separate from the assistant, and the recording isn't kept. It needs a microphone.
+      </p>
+      <div className={`ai-status ${voice ? 'ready' : 'not-installed'}`}>
+        <span className="dot" />
+        {voice ? 'Ready' : "Not installed with this copy of AceDraw"}
+      </div>
     </div>
   );
 }

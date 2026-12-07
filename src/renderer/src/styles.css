@@ -3206,3 +3206,56 @@ table.plain .num {
   font-weight: 600;
   text-decoration: underline;
 }
+
+/* Voice typing: "Speak instead" in Tell the organisers something. */
+.speak-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.speak-row .muted {
+  flex: 1;
+  min-width: 200px;
+  font-size: 14px;
+}
+
+.btn.speak {
+  min-height: 52px;
+  padding: 0 20px;
+  border: 2px solid var(--green);
+  border-radius: 12px;
+  color: var(--green);
+  font-size: 16px;
+}
+
+.btn.speak.listening {
+  border-color: var(--red);
+  background: var(--red-soft);
+  color: var(--ink);
+  gap: 12px;
+}
+
+.speak-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--red);
+  transition: transform 0.1s linear;
+}
+
+.speak-text {
+  font-weight: 500;
+}
+
+.speak-time {
+  font: 600 16px var(--display);
+  color: var(--ink-2);
+}
+
+.voice-title {
+  margin: 24px 0 4px;
+  font: 700 18px var(--display);
+}

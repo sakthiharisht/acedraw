@@ -372,6 +372,8 @@ export interface ClubState {
   /** What players told the organisers in the last two weeks, newest first. */
   comments: PlayerComment[];
   ai: AiStatus;
+  /** Voice typing works on this PC: the speech engine and its model are installed. */
+  voiceTyping: boolean;
   outdoorStyle: OutdoorStyle;
 }
 

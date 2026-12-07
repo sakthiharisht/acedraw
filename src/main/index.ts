@@ -7,6 +7,7 @@ import { Assistant } from './ai/assistant';
 import { commentTask, noteTask, profileTask } from './ai/tasks';
 import { backup } from './backup';
 import { runCapture, runSeededCapture } from './capture';
+import { findSpeech, transcribe } from './speech';
 import { ClubService } from './club';
 import { openDatabase } from './db/database';
 import { ClubRepo } from './db/repo';
@@ -188,6 +189,9 @@ async function start(): Promise<void> {
   });
   assistant.start();
   app.on('will-quit', () => assistant.stop());
+  // Voice typing: in the installed app it sits beside it; running from the source, in vendor/speech.
+  const speech = findSpeech([join(process.resourcesPath, 'speech'), join(app.getAppPath(), 'vendor', 'speech')]);
+  club.setVoiceTyping(speech !== null);
 
   const actions: ClubActions = {
     getState: () => club.getState(),
@@ -232,6 +236,11 @@ async function start(): Promise<void> {
     checkAi: () => assistant.check(),
     downloadAiModel: () => assistant.pull(),
     aiFillProfile: (words) => assistant.ask(profileTask(words)),
+    transcribe: (audio) => {
+      if (!speech) throw new Error("Voice typing isn't set up on this PC");
+      if (!(audio instanceof Uint8Array)) throw new Error("That recording didn't come through. Try again.");
+      return transcribe(speech, audio);
+    },
     aiReadNote: (note) => {
       const state = club.getState();
       const here = new Set(state.present);
