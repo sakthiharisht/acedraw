@@ -71,7 +71,6 @@ export function LikesFields({
     onChange({ ...likes, ...change });
     onEdit?.(field);
   };
-  const genderMissing = likes.doublesFormat !== 'any' && (likes.gender === undefined || likes.gender === 'skip');
   return (
     <div className="likes">
       <PickOne<GameStyle>
@@ -97,6 +96,32 @@ export function LikesFields({
           { key: 'singles', label: 'Singles, if a court is free', on: likes.singles, toggle: () => set('happy', { singles: !likes.singles }) },
         ]}
       />
+      <MixedFields likes={likes} onChange={onChange} you={you} filled={filled} onEdit={onEdit} />
+    </div>
+  );
+}
+
+/**
+ * Mixed doubles and gender, which go together: the draw needs to know who's a
+ * woman or a man to set up mixed, men's and ladies' doubles. Part of the games
+ * someone likes, and asked on its own at the end of signing up.
+ */
+export function MixedFields({
+  likes,
+  onChange,
+  you,
+  filled = new Set(),
+  onEdit,
+}: {
+  likes: Likes;
+  onChange: (likes: Likes) => void;
+  you: boolean;
+  filled?: ReadonlySet<LikeField>;
+  onEdit?: (field: LikeField) => void;
+}) {
+  const genderMissing = likes.doublesFormat !== 'any' && (likes.gender === undefined || likes.gender === 'skip');
+  return (
+    <>
       <PickOne<DoublesFormat>
         label="Mixed doubles?"
         filled={filled.has('mixed')}
@@ -107,7 +132,11 @@ export function LikesFields({
           { value: 'any', label: "Don't mind" },
         ]}
         value={likes.doublesFormat}
-        onChange={(doublesFormat) => doublesFormat && set('mixed', { doublesFormat })}
+        onChange={(doublesFormat) => {
+          if (!doublesFormat) return;
+          onChange({ ...likes, doublesFormat });
+          onEdit?.('mixed');
+        }}
       />
       <PickOne<Gender | 'skip'>
         label="Gender"
@@ -126,7 +155,7 @@ export function LikesFields({
           {likes.doublesFormat === 'mixed' ? 'Mixed' : "Men's or ladies'"} doubles needs woman or man. Without it, {you ? 'you' : 'they'} play any doubles.
         </div>
       )}
-    </div>
+    </>
   );
 }
 

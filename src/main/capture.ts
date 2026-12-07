@@ -404,8 +404,10 @@ export async function runCapture(
     await click('.dialog-footer .btn.primary');
     await click('.in-words .btn');
     await type('.in-words textarea', 'Played interclub years ago, back after a knee op, just want fun games. Happy to play anyone, not singles though.');
+    await shot(main, '23-signup-words');
     await click('.in-words .btn.primary');
-    if (await waitFor('.from-words', 90)) await shot(main, '23-signup-ai', 1200);
+    if (await waitFor('.in-words-reading', 5)) await shot(main, '23a-signup-reading');
+    if (await waitFor('.from-words', 90)) await shot(main, '23b-signup-ai', 1200);
     await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
   }
 

@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { asksWhen, describeAnswers, isStartingAnswers, startingLevel, STARTING_QUESTIONS } from '../../../shared/rating';
 import type { ProfileGuess, StartingAnswers, StoredPlayer } from '../../../shared/types';
 import { api } from '../api';
 import { grade } from '../format';
 import { PickOne } from './Choice';
-import { DEFAULT_LIKES, describeLikes, genderOf, preferencesOf, type LikeField, type Likes, LikesFields } from './Likes';
+import { Ball } from './Court';
+import { DEFAULT_LIKES, describeLikes, genderOf, preferencesOf, type LikeField, type Likes, LikesFields, MixedFields } from './Likes';
 import { Modal } from './Modal';
+import { SpeakButton } from './Speak';
 import { attempt, notify } from './toast';
 
 type Step = 'name' | 'tennis' | 'check' | 'likes';
@@ -37,17 +39,21 @@ const Arrow = () => (
 /**
  * Signing up at the check-in screen, once, on someone's first visit: their
  * name, three questions about their tennis, then a check with their starting
- * grade. The games they like are left for later.
+ * grade, where they can also say whether they'd like mixed doubles. The rest
+ * of the games they like is a tap away, and all of it is optional.
  */
 export function SignUp({
   initialName,
   aiReady,
+  voice,
   junior,
   onClose,
   onAdded,
 }: {
   initialName: string;
   aiReady: boolean;
+  /** Voice typing is set up, so they can say it instead of typing it. */
+  voice: boolean;
   /** Someone adding themselves at a junior session is a junior. */
   junior: boolean;
   onClose: () => void;
@@ -62,11 +68,11 @@ export function SignUp({
   const [wordsOpen, setWordsOpen] = useState(false);
   const [words, setWords] = useState('');
   const [reading, setReading] = useState(false);
+  const wordsBox = useRef<HTMLTextAreaElement>(null);
   /** The answers the assistant filled in, marked until the player changes them. */
   const [filled, setFilled] = useState<Set<Key | LikeField>>(new Set());
   /** The games they like, if they said so in their own words. */
   const [likes, setLikes] = useState<Likes>(DEFAULT_LIKES);
-  const [likesSaid, setLikesSaid] = useState(false);
   const [note, setNote] = useState('');
 
   useEffect(() => {
@@ -114,14 +120,8 @@ export function SignUp({
           said.doublesFormat = guess.mixed ? 'mixed' : 'same-gender';
           got.add('mixed');
         }
-        if (Object.keys(said).length > 0) {
-          setLikes((now) => ({ ...now, ...said }));
-          setLikesSaid(true);
-        }
-        if (guess.note) {
-          setNote(guess.note);
-          setLikesSaid(true);
-        }
+        if (Object.keys(said).length > 0) setLikes((now) => ({ ...now, ...said }));
+        if (guess.note) setNote(guess.note);
         setFilled(got);
         if (got.size === 0 && !guess.note) notify("We couldn't pick anything out of that. Answer the questions below.", 'info');
         else setWordsOpen(false);
@@ -240,7 +240,8 @@ export function SignUp({
                   <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" />
                 </svg>
                 <div className="in-words-text">
-                  <strong>Rather say it in your own words?</strong> <span>The assistant fills in the answers for you to check.</span>
+                  <strong>Rather say it in your own words?</strong>{' '}
+                  <span>{voice ? 'Type it or say it, and the' : 'The'} assistant fills in the answers for you to check.</span>
                 </div>
                 <button type="button" className="btn" onClick={() => setWordsOpen(true)}>
                   Tell us in words
@@ -251,23 +252,46 @@ export function SignUp({
                 <label className="field">
                   <span>Tell us about your tennis</span>
                   <textarea
+                    ref={wordsBox}
                     className="input"
                     rows={3}
                     autoFocus
                     maxLength={1000}
                     value={words}
+                    disabled={reading}
                     onChange={(e) => setWords(e.target.value)}
                     placeholder={'Like "Played interclub till a few years ago, back after a knee op, just want fun games"'}
                   />
                 </label>
-                <div className="in-words-actions">
-                  <button type="button" className="btn ghost" onClick={() => setWordsOpen(false)}>
-                    Never mind
-                  </button>
-                  <button type="button" className="btn primary" disabled={reading || words.trim().length < 4} onClick={() => void fillIn()}>
-                    {reading ? 'Reading…' : 'Fill in the answers'}
-                  </button>
-                </div>
+                {voice && !reading && (
+                  <div className="speak-row">
+                    <SpeakButton
+                      onText={(text) => {
+                        setWords((now) => (now.trim() ? `${now.trim()} ${text}` : text).slice(0, 1000));
+                        wordsBox.current?.focus();
+                      }}
+                    />
+                    <span className="muted">Written down on this PC. Nothing is recorded or kept.</span>
+                  </div>
+                )}
+                {reading ? (
+                  <div className="in-words-reading" role="status">
+                    <span className="in-words-ball" aria-hidden="true">
+                      <Ball className="spinning" />
+                    </span>
+                    Reading what you said and filling in the answers below. This takes a few seconds.
+                  </div>
+                ) : (
+                  <div className="in-words-actions">
+                    <span className="in-words-hint">{words.trim().length < 4 ? `${voice ? 'Type or say' : 'Type'} a sentence or two, then fill in the answers.` : ''}</span>
+                    <button type="button" className="btn ghost" onClick={() => setWordsOpen(false)}>
+                      Never mind
+                    </button>
+                    <button type="button" className="btn primary" disabled={words.trim().length < 4} onClick={() => void fillIn()}>
+                      Fill in the answers
+                    </button>
+                  </div>
+                )}
               </>
             )}
           </div>
@@ -354,6 +378,10 @@ export function SignUp({
 
   // Check it over, then add.
   const level = answered ? startingLevel(answered) : 1;
+  // What else they said they like, besides mixed doubles, which is asked right here.
+  const otherLikes = [describeLikes({ ...likes, doublesFormat: 'any' }), note.trim() && `“${note.trim()}”`]
+    .filter((part) => part && part !== describeLikes(DEFAULT_LIKES))
+    .join('. ');
   return (
     <Modal
       wide
@@ -398,20 +426,29 @@ export function SignUp({
             Change
           </button>
         </div>
-        {likesSaid && (
-          <div>
-            <dt>Games you like</dt>
-            <dd>
-              {describeLikes(likes)}
-              {note.trim() && <div className="muted">“{note.trim()}”</div>}
-            </dd>
-            <button type="button" className="link" onClick={() => setStep('likes')}>
-              Change
-            </button>
-          </div>
-        )}
       </dl>
-      {!likesSaid && <p className="muted">Like relaxed games, or rather not play mixed? Tell us any time from the welcome message when you check in.</p>}
+      <section className="signup-extras">
+        <div className="signup-extras-head">
+          <h3>The games you like</h3>
+          <span className="optional-tag">Optional</span>
+        </div>
+        <p className="muted">So the draw can put you in the games you enjoy. Skip anything you don't mind about.</p>
+        <div className="likes labels-left">
+          <MixedFields
+            likes={likes}
+            onChange={setLikes}
+            you
+            filled={filled as ReadonlySet<LikeField>}
+            onEdit={(field) => setFilled((now) => new Set([...now].filter((k) => k !== field)))}
+          />
+        </div>
+        <div className="signup-extras-more">
+          <span>{otherLikes ? `Also: ${otherLikes}` : 'Relaxed or hard-fought games, singles, who you play with'}</span>
+          <button type="button" className="btn" onClick={() => setStep('likes')}>
+            {otherLikes ? 'Change' : 'More choices'}
+          </button>
+        </div>
+      </section>
     </Modal>
   );
 }

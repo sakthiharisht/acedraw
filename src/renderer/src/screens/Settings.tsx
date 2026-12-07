@@ -231,8 +231,9 @@ function AiCard({ ai, voice }: { ai: AiStatus; /** Voice typing is installed. */
       )}
       <h3 className="voice-title">Voice typing</h3>
       <p>
-        Lets players say their note in "Tell the organisers something" instead of typing it. It's written down on this PC by a small speech model,
-        separate from the assistant, and the recording isn't kept. It needs a microphone.
+        Lets players say it instead of typing it: their note in "Tell the organisers something", and their tennis in "Tell us in words" when they
+        sign up. It's written down on this PC by a small speech model, separate from the assistant, and the recording isn't kept. It needs a
+        microphone.
       </p>
       <div className={`ai-status ${voice ? 'ready' : 'not-installed'}`}>
         <span className="dot" />

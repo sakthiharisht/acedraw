@@ -281,16 +281,14 @@ export function CheckIn({ state }: { state: ClubState }) {
         <SignUp
           initialName={query.trim()}
           aiReady={state.ai.state === 'ready'}
+          voice={state.voiceTyping}
           junior={who === 'juniors'}
           onClose={() => setAdding(false)}
           onAdded={(player) => {
             setQuery('');
             setAdding(false);
             setJustIn(player.id);
-            notify(`Welcome to the club, ${firstName(player)}! You're checked in.`, 'good', {
-              label: 'The games you like',
-              run: () => setLiking(player),
-            });
+            notify(`Welcome to the club, ${firstName(player)}! You're checked in.`, 'good');
           }}
         />
       )}
