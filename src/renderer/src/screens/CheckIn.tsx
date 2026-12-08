@@ -27,7 +27,8 @@ const fileUnder = (name: string) => {
 export function CheckIn({ state }: { state: ClubState }) {
   const [query, setQuery] = useState('');
   const [leaving, setLeaving] = useState<StoredPlayer | null>(null);
-  const [adding, setAdding] = useState(false);
+  /** Signing up: answering the questions here, or with a code from the sign-up page for phones. */
+  const [adding, setAdding] = useState<'new' | 'code' | null>(null);
   const [telling, setTelling] = useState(false);
   const [changing, setChanging] = useState<StoredPlayer | null>(null);
   const [liking, setLiking] = useState<StoredPlayer | null>(null);
@@ -140,12 +141,18 @@ export function CheckIn({ state }: { state: ClubState }) {
       <section className="checkin-main">
         <div className="checkin-head">
           <h1>Tap your name to check in</h1>
-          <button type="button" className="btn ghost" onClick={() => setTelling(true)}>
-            Tell the organisers something
-          </button>
-          <button type="button" className="btn primary" onClick={() => setAdding(true)}>
-            New here? Add yourself
-          </button>
+          {/* Right to left, so signing up stays on the top line. */}
+          <div className="checkin-actions">
+            <button type="button" className="btn primary" onClick={() => setAdding('new')}>
+              New here? Add yourself
+            </button>
+            <button type="button" className="btn" onClick={() => setAdding('code')}>
+              Have a sign-up code?
+            </button>
+            <button type="button" className="btn ghost" onClick={() => setTelling(true)}>
+              Tell the organisers something
+            </button>
+          </div>
         </div>
         <div className="search-wrap">
           <input
@@ -219,9 +226,14 @@ export function CheckIn({ state }: { state: ClubState }) {
         ) : (
           <div className="prompt">
             {searching ? <div>No one called “{query.trim()}” yet.</div> : <div>No one on the club list yet.</div>}
-            <button type="button" className="btn big primary" onClick={() => setAdding(true)}>
-              New here? Add yourself
-            </button>
+            <div className="prompt-actions">
+              <button type="button" className="btn big primary" onClick={() => setAdding('new')}>
+                New here? Add yourself
+              </button>
+              <button type="button" className="btn big" onClick={() => setAdding('code')}>
+                Have a sign-up code?
+              </button>
+            </div>
           </div>
         )}
       </section>
@@ -280,13 +292,14 @@ export function CheckIn({ state }: { state: ClubState }) {
       {adding && (
         <SignUp
           initialName={query.trim()}
+          withCode={adding === 'code'}
           aiReady={state.ai.state === 'ready'}
           voice={state.voiceTyping}
           junior={who === 'juniors'}
-          onClose={() => setAdding(false)}
+          onClose={() => setAdding(null)}
           onAdded={(player) => {
             setQuery('');
-            setAdding(false);
+            setAdding(null);
             setJustIn(player.id);
             notify(`Welcome to the club, ${firstName(player)}! You're checked in.`, 'good');
           }}

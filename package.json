@@ -19,7 +19,8 @@
     "icon": "electron scripts/make-icon.mjs",
     "seed": "tsx scripts/seed-test-data.ts",
     "speech": "node scripts/fetch-speech.mjs",
-    "kit": "node scripts/make-kit.mjs"
+    "kit": "node scripts/make-kit.mjs",
+    "signup-page": "node scripts/make-signup-page.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

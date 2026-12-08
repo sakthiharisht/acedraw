@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { asksWhen, describeAnswers, isStartingAnswers, startingLevel, STARTING_QUESTIONS } from '../../../shared/rating';
+import { decodeSignUp } from '../../../shared/signupCode';
 import type { ProfileGuess, StartingAnswers, StoredPlayer } from '../../../shared/types';
 import { api } from '../api';
 import { grade } from '../format';
@@ -10,19 +11,21 @@ import { Modal } from './Modal';
 import { SpeakButton } from './Speak';
 import { attempt, notify } from './toast';
 
-type Step = 'name' | 'tennis' | 'check' | 'likes';
+type Step = 'name' | 'code' | 'tennis' | 'check' | 'likes';
 type Key = keyof StartingAnswers;
 
 const [OFTEN, COMPETITION, RALLY, LAST_COMPETED] = STARTING_QUESTIONS;
 
 const capitalise = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-function StepHead({ step }: { step: 1 | 2 | 3 }) {
+function StepHead({ step, of = 3 }: { step: number; of?: number }) {
   return (
     <div className="step-head">
-      <div className="eyebrow">Step {step} of 3</div>
+      <div className="eyebrow">
+        Step {step} of {of}
+      </div>
       <div className="step-bars" aria-hidden="true">
-        {[1, 2, 3].map((n) => (
+        {Array.from({ length: of }, (_, i) => i + 1).map((n) => (
           <span key={n} className={n <= step ? 'done' : ''} />
         ))}
       </div>
@@ -41,9 +44,13 @@ const Arrow = () => (
  * name, three questions about their tennis, then a check with their starting
  * grade, where they can also say whether they'd like mixed doubles. The rest
  * of the games they like is a tap away, and all of it is optional.
+ *
+ * Someone who answered the questions on the sign-up page for phones types
+ * their name and the code it gave them instead, and goes straight to the check.
  */
 export function SignUp({
   initialName,
+  withCode = false,
   aiReady,
   voice,
   junior,
@@ -51,6 +58,8 @@ export function SignUp({
   onAdded,
 }: {
   initialName: string;
+  /** Start with the code from the sign-up page for phones. */
+  withCode?: boolean;
   aiReady: boolean;
   /** Voice typing is set up, so they can say it instead of typing it. */
   voice: boolean;
@@ -59,10 +68,14 @@ export function SignUp({
   onClose: () => void;
   onAdded: (player: StoredPlayer) => void;
 }) {
-  const [step, setStep] = useState<Step>('name');
+  const [step, setStep] = useState<Step>(withCode ? 'code' : 'name');
   const [name, setName] = useState(initialName.trim().replace(/\b\w/g, (c) => c.toUpperCase()));
   const [answers, setAnswers] = useState<Partial<StartingAnswers>>({});
   const [tried, setTried] = useState<Step | null>(null);
+  // From the sign-up page for phones.
+  const [code, setCode] = useState('');
+  const [badCode, setBadCode] = useState(false);
+  const [viaCode, setViaCode] = useState(withCode);
   const [saving, setSaving] = useState(false);
   // In their own words, for the assistant.
   const [wordsOpen, setWordsOpen] = useState(false);
@@ -131,7 +144,18 @@ export function SignUp({
     });
 
   const next = () => {
-    if (step === 'name') {
+    if (step === 'code') {
+      const said = decodeSignUp(code);
+      setBadCode(code.trim() !== '' && !said);
+      if (!name.trim() || !said) return setTried('code');
+      setTried(null);
+      setAnswers(said.answers);
+      setLikes({ ...said.preferences, ...(said.gender !== undefined ? { gender: said.gender ?? 'skip' } : {}) });
+      setFilled(new Set());
+      setNote('');
+      setViaCode(true);
+      setStep('check');
+    } else if (step === 'name') {
       if (!name.trim()) return setTried('name');
       setTried(null);
       setStep('tennis');
@@ -208,6 +232,71 @@ export function SignUp({
           )}
         </label>
         <p className="muted">Already a member? Go back and tap your name on the list instead.</p>
+        <p className="muted">
+          Answered the questions on your phone?{' '}
+          <button type="button" className="link" onClick={() => setStep('code')}>
+            Type your sign-up code
+          </button>
+        </p>
+      </Modal>
+    );
+  }
+
+  if (step === 'code') {
+    const codeError = tried === 'code' && (badCode ? "That code doesn't add up. Check each letter and number against your phone." : !code.trim() && 'Add the code from your phone');
+    return (
+      <Modal
+        wide
+        onClose={onClose}
+        head={<StepHead step={1} of={2} />}
+        title="Your name and sign-up code"
+        footer={
+          <>
+            <button type="button" className="btn ghost big" onClick={onClose}>
+              Cancel
+            </button>
+            <span className="grow" />
+            <button type="button" className="btn primary big" onClick={next}>
+              Next <Arrow />
+            </button>
+          </>
+        }
+      >
+        <p>The sign-up page on your phone gave you a code of 5 letters and numbers. It holds your answers.</p>
+        <label className="field">
+          <span>Your name</span>
+          <input
+            className="input huge"
+            value={name}
+            autoFocus
+            maxLength={60}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && next()}
+            placeholder="First and last name"
+          />
+          {tried === 'code' && !name.trim() ? (
+            <span className="field-error">Add your name</span>
+          ) : (
+            <small className="help">This is how you'll show on the check-in list and on the board.</small>
+          )}
+        </label>
+        <label className="field">
+          <span>Your code</span>
+          <input
+            className="input huge code-input"
+            value={code}
+            maxLength={9}
+            spellCheck={false}
+            autoComplete="off"
+            onChange={(e) => {
+              setCode(e.target.value.toUpperCase());
+              setBadCode(false);
+            }}
+            onKeyDown={(e) => e.key === 'Enter' && next()}
+            placeholder="Like 1VD5H"
+          />
+          {codeError ? <span className="field-error">{codeError}</span> : <small className="help">No code? Cancel and tap “New here? Add yourself” to answer the questions here.</small>}
+        </label>
       </Modal>
     );
   }
@@ -386,11 +475,11 @@ export function SignUp({
     <Modal
       wide
       onClose={onClose}
-      head={<StepHead step={3} />}
+      head={viaCode ? <StepHead step={2} of={2} /> : <StepHead step={3} />}
       title={first ? `You're all set, ${first}` : "You're all set"}
       footer={
         <>
-          <button type="button" className="btn ghost big" onClick={() => setStep('tennis')}>
+          <button type="button" className="btn ghost big" onClick={() => setStep(viaCode ? 'code' : 'tennis')}>
             Back
           </button>
           <span className="grow" />
@@ -415,7 +504,7 @@ export function SignUp({
         <div>
           <dt>Name</dt>
           <dd>{name.trim()}</dd>
-          <button type="button" className="link" onClick={() => setStep('name')}>
+          <button type="button" className="link" onClick={() => setStep(viaCode ? 'code' : 'name')}>
             Change
           </button>
         </div>

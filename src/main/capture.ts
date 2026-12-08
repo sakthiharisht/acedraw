@@ -287,6 +287,19 @@ export async function runCapture(
   await click('.dialog .opt', 1); // relaxed
   await shot(main, '03e-games-you-like');
   await escape();
+  // Signing up with the code from the sign-up page for phones: a typo first, then the right code.
+  await type('.search', 'Mere');
+  await click('.prompt .btn', 1);
+  await type('.dialog .input.huge', 'Mere Tane');
+  await type('.dialog .code-input', '1VD5X');
+  await click('.dialog-footer .btn.primary');
+  await shot(main, '03f-signup-code-typo');
+  await type('.dialog .code-input', '1vd5h');
+  await shot(main, '03g-signup-code');
+  await click('.dialog-footer .btn.primary');
+  await shot(main, '03h-signup-code-check');
+  await click('.dialog-footer .btn.primary');
+  await shot(main, '03i-signed-up-with-code', 300);
   await type('.search', '');
   await click('.here-row', 2);
   await shot(main, '04-leaving');

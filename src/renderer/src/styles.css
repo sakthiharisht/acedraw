@@ -424,6 +424,19 @@ button {
   gap: 16px;
 }
 
+/*
+ * Signing up first, from the right: on a narrow screen "Tell the organisers
+ * something" is what moves down a line. (Written in that order for row-reverse.)
+ */
+.checkin-actions {
+  display: flex;
+  flex: 1;
+  flex-direction: row-reverse;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  min-width: 0;
+}
+
 .checkin h1 {
   margin: 4px 0 0;
   font: 700 34px var(--display);
@@ -577,6 +590,22 @@ button {
   padding: 40px 0;
   color: var(--ink-2);
   font-size: 17px;
+}
+
+.prompt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+
+/* The code from the sign-up page for phones: 5 letters and numbers, easy to check one by one. */
+.input.code-input {
+  max-width: 320px;
+  font-family: var(--display);
+  font-variant-numeric: slashed-zero;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
 }
 
 .side {

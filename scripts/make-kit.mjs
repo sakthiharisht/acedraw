@@ -132,8 +132,11 @@ AceDraw needs 64-bit Windows 10 or 11.
    - Set an organiser PIN.
 
 5. Players
-   The club PC starts with an empty list. Add members in Players, or let
-   them sign themselves up at check-in on their first visit.
+   The club PC starts with an empty list. Members sign themselves up at
+   check-in on their first visit. To save a queue on the first night, share
+   the sign-up page for phones beforehand: members answer the questions at
+   home, then at check-in tap "Have a sign-up code?" and type their name
+   and code.
 
 Updating later: run a newer AceDraw-Setup over the top. The club's
 players and settings stay where they are.
