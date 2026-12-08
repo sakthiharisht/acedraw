@@ -54,6 +54,29 @@ describe('reading a note', () => {
     ]);
   });
 
+  it('reads singles today, or not, for players here', () => {
+    const reading = readNote(
+      {
+        rules: [
+          { kind: 'singles', players: ['Bob Smith', 'Ann'], court: null, always: false, words: 'Bob can play singles against Ann today' },
+          { kind: 'no-singles', players: ['Annie Ngata', 'Bob Smith'], court: null, always: false, words: 'no singles for Annie' },
+          { kind: 'singles', players: ['Kiri'], court: null, always: false, words: 'Kiri fancies singles' },
+        ],
+      },
+      here,
+      everyone,
+      courts,
+    );
+    expect(reading.rules).toEqual([]);
+    expect(reading.singles).toEqual([
+      { playerId: 'bob', singles: true, note: 'Bob can play singles against Ann today' },
+      { playerId: 'ann', singles: true, note: 'Bob can play singles against Ann today' },
+      { playerId: 'annie', singles: false, note: 'no singles for Annie' },
+    ]);
+    // A change for today is only for someone here.
+    expect(reading.leftOver).toEqual(["Kiri Ross isn't checked in, so singles today can't be set for them yet."]);
+  });
+
   it('needs two different players for a pair rule', () => {
     const reading = readNote({ rules: [{ kind: 'partners', players: ['Bob Smith', 'bob smith'], court: null, always: false, words: 'x' }] }, here, everyone, courts);
     expect(reading.rules).toEqual([]);

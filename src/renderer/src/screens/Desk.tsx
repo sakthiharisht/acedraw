@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import type { CourtAssignment, CourtId, PlayerId } from '../../../engine/types';
+import type { CourtAssignment, CourtId, PlayerId, PlayerPreferences } from '../../../engine/types';
 import type { ClubState, StoredCourt, StoredPlayer } from '../../../shared/types';
 import { api, useNow } from '../api';
 import { DrawRules } from '../components/DrawRules';
@@ -102,6 +102,8 @@ export function Desk({ state }: { state: ClubState }) {
 
   const playing = draft ? draft.courts.reduce((n, c) => n + c.teams[0].length + c.teams[1].length, 0) : 0;
   const draftCourts = new Map(draft?.courts.map((c) => [c.courtId, c]));
+  const freeCourts = state.courts.filter((c) => c.available && !draftCourts.has(c.id)).length;
+  const todays = new Map(state.changesForToday.map((c) => [c.playerId, c.preferences]));
 
   return (
     <div className="desk">
@@ -231,6 +233,9 @@ export function Desk({ state }: { state: ClubState }) {
                 ))}
               </div>
             )}
+            {draft.sittingOut.length >= 2 && freeCourts > 0 && (
+              <SinglesOffer sittingOut={draft.sittingOut} freeCourts={freeCourts} players={players} todays={todays} />
+            )}
             {draft.warnings.some((w) => w.code === 'sit-out-again') && (
               <ul className="warnings" style={{ marginTop: 10 }}>
                 {draft.warnings
@@ -278,6 +283,51 @@ export function Desk({ state }: { state: ClubState }) {
           </div>
         </Modal>
       )}
+    </div>
+  );
+}
+
+/**
+ * Singles is only for players who've said yes to it, so people can sit out
+ * while courts stand empty. The organiser asks them, and taps those happy to
+ * play singles today: their change for today, the same as at check-in, so the
+ * draft redraws with two of them on a free court.
+ */
+function SinglesOffer({
+  sittingOut,
+  freeCourts,
+  players,
+  todays,
+}: {
+  sittingOut: PlayerId[];
+  freeCourts: number;
+  players: Map<PlayerId, StoredPlayer>;
+  todays: Map<PlayerId, Partial<PlayerPreferences>>;
+}) {
+  const wants = (id: PlayerId) => todays.get(id)?.singles ?? players.get(id)?.preferences.singles ?? false;
+  const willing = sittingOut.filter(wants).length;
+  return (
+    <div className="singles-offer">
+      <p>
+        {freeCourts === 1 ? 'A court is free' : `${freeCourts} courts are free`}, but singles is only for players who've said yes to it. Ask who'd play
+        singles today, and tap them.
+      </p>
+      <div className="chips">
+        {sittingOut.map((id) => (
+          <button
+            key={id}
+            type="button"
+            className={`singles-toggle ${wants(id) ? 'on' : ''}`}
+            aria-pressed={wants(id)}
+            title={wants(id) ? 'Tap if they would rather not play singles today' : 'Tap if they are happy to play singles today'}
+            onClick={() => void attempt(() => api.changeForToday(id, { ...todays.get(id), singles: !wants(id) }))}
+          >
+            {wants(id) && <span aria-hidden="true">✓ </span>}
+            {players.get(id)?.name ?? 'Player'}
+          </button>
+        ))}
+      </div>
+      {willing === 1 && <p className="hint">Singles needs two: tap one more.</p>}
     </div>
   );
 }

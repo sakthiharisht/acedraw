@@ -54,12 +54,18 @@ export function DrawRules({ state }: { state: ClubState }) {
   );
 }
 
-/** The organiser types a note; the assistant turns it into requests to confirm. */
+/**
+ * The organiser types a note; the assistant turns it into requests to confirm,
+ * and into singles today (or not) for players here, which go in as their change for today.
+ */
 function ReadNote({ state, players }: { state: ClubState; players: Map<PlayerId, StoredPlayer> }) {
   const [note, setNote] = useState('');
   const [reading, setReading] = useState<NoteReading | null>(null);
-  const [chosen, setChosen] = useState<Set<number>>(new Set());
+  /** What the organiser ticked: "rule 0", "singles 1"... */
+  const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
+  const name = (id: PlayerId) => players.get(id)?.name ?? 'Someone who left';
+  const found = reading ? reading.rules.length + reading.singles.length : 0;
 
   const read = async (e: FormEvent) => {
     e.preventDefault();
@@ -67,21 +73,34 @@ function ReadNote({ state, players }: { state: ClubState; players: Map<PlayerId,
     await attempt(async () => {
       const answer = await api.aiReadNote(note);
       setReading(answer);
-      setChosen(new Set(answer.rules.map((_, i) => i)));
-      if (answer.rules.length === 0 && answer.leftOver.length === 0) notify("Couldn't find a request in that note. Add it by hand below.", 'info');
+      setChosen(new Set([...answer.rules.map((_, i) => `rule ${i}`), ...answer.singles.map((_, i) => `singles ${i}`)]));
+      if (answer.rules.length + answer.singles.length === 0 && answer.leftOver.length === 0) {
+        notify("Couldn't find a request in that note. Add it by hand below.", 'info');
+      }
     });
     setBusy(false);
   };
 
   const add = async () => {
     if (!reading) return;
-    const rules = reading.rules.filter((_, i) => chosen.has(i));
+    const rules = reading.rules.filter((_, i) => chosen.has(`rule ${i}`));
+    const singles = reading.singles.filter((_, i) => chosen.has(`singles ${i}`));
+    const todays = new Map(state.changesForToday.map((c) => [c.playerId, c.preferences]));
     await attempt(async () => {
-      await api.addRules(rules);
-      notify(`Added ${rules.length === 1 ? 'the request' : `${rules.length} requests`}. The draft has been redrawn around ${rules.length === 1 ? 'it' : 'them'}.`, 'good');
+      if (rules.length > 0) await api.addRules(rules);
+      for (const s of singles) await api.changeForToday(s.playerId, { ...todays.get(s.playerId), singles: s.singles });
+      const count = rules.length + singles.length;
+      notify(`Added ${count === 1 ? 'that' : `those ${count}`}. The draft has been redrawn around ${count === 1 ? 'it' : 'them'}.`, 'good');
       setReading(null);
       setNote('');
     });
+  };
+
+  const toggle = (key: string) => {
+    const next = new Set(chosen);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    setChosen(next);
   };
 
   return (
@@ -101,28 +120,30 @@ function ReadNote({ state, players }: { state: ClubState; players: Map<PlayerId,
       </form>
       {reading && (
         <div className="note-reading">
-          {reading.rules.length > 0 && (
+          {found > 0 && (
             <>
               <p>The AI assistant read this as:</p>
               <ul>
                 {reading.rules.map((rule, i) => (
-                  <li key={i}>
+                  <li key={`rule ${i}`}>
                     <label>
-                      <input
-                        type="checkbox"
-                        checked={chosen.has(i)}
-                        onChange={() => {
-                          const next = new Set(chosen);
-                          if (next.has(i)) next.delete(i);
-                          else next.add(i);
-                          setChosen(next);
-                        }}
-                      />
+                      <input type="checkbox" checked={chosen.has(`rule ${i}`)} onChange={() => toggle(`rule ${i}`)} />
                       {describeRule(rule, state, players)} <small>{rule.today ? 'today' : 'every session'}</small>
                     </label>
                   </li>
                 ))}
+                {reading.singles.map((s, i) => (
+                  <li key={`singles ${i}`}>
+                    <label>
+                      <input type="checkbox" checked={chosen.has(`singles ${i}`)} onChange={() => toggle(`singles ${i}`)} />
+                      {s.singles ? `${name(s.playerId)} happy to play singles` : `No singles for ${name(s.playerId)}`} <small>today</small>
+                    </label>
+                  </li>
+                ))}
               </ul>
+              {reading.singles.some((s) => s.singles) && (
+                <p className="hint">Singles go on courts left free once the doubles are drawn, for two players who are happy to play.</p>
+              )}
             </>
           )}
           {reading.leftOver.length > 0 && (
@@ -133,13 +154,13 @@ function ReadNote({ state, players }: { state: ClubState; players: Map<PlayerId,
             </ul>
           )}
           <div className="inline">
-            {reading.rules.length > 0 && (
+            {found > 0 && (
               <button type="button" className="btn primary" disabled={chosen.size === 0} onClick={() => void add()}>
-                Add {chosen.size === 1 ? 'this request' : `these ${chosen.size} requests`}
+                Add {chosen.size === 1 ? 'this' : `these ${chosen.size}`}
               </button>
             )}
             <button type="button" className="btn ghost" onClick={() => setReading(null)}>
-              {reading.rules.length > 0 ? 'Cancel' : 'OK'}
+              {found > 0 ? 'Cancel' : 'OK'}
             </button>
           </div>
         </div>

@@ -109,7 +109,7 @@ const NOTE_SCHEMA = {
       items: {
         type: 'object',
         properties: {
-          kind: { type: 'string', enum: ['partners', 'apart', 'court', 'other'] },
+          kind: { type: 'string', enum: ['partners', 'apart', 'court', 'singles', 'no-singles', 'other'] },
           players: { type: 'array', items: { type: 'string' } },
           court: nullable({ type: 'string' }),
           always: { type: 'boolean' },
@@ -134,6 +134,8 @@ Rule kinds:
 - partners: two players who should play on the same team.
 - apart: two players who should not be on the same court.
 - court: keep one player on one court today; court is the court's name as listed.
+- singles: players happy to play singles today if a court is free, such as "Ana can play singles against Ben": players lists everyone named for singles.
+- no-singles: players who don't want singles today.
 - other: anything else, such as someone leaving early. The draw can't do these.
 players: full names exactly as listed. A name not listed: write it as the note does.
 always: true only if the note says it should apply every session from now on.
@@ -148,9 +150,20 @@ words: the part of the note the rule comes from.`;
 
 export function readNote(answer: NoteAnswer, here: NamedPlayer[], everyone: NamedPlayer[], courts: NamedCourt[]): NoteReading {
   const rules: NewRule[] = [];
+  const singles: NoteReading['singles'] = [];
   const leftOver: string[] = [];
   for (const r of answer.rules ?? []) {
     const words = (r.words ?? '').trim();
+    if (r.kind === 'singles' || r.kind === 'no-singles') {
+      // A change for today, so only for someone here. Not someone already listed.
+      for (const name of r.players ?? []) {
+        const player = matchPlayer(name, here, everyone);
+        if (!player) leftOver.push(`Couldn't tell who "${name}" is${words ? ` in "${words}"` : ''}. Add it by hand.`);
+        else if (!here.some((p) => p.id === player.id)) leftOver.push(`${player.name} isn't checked in, so singles today can't be set for them yet.`);
+        else if (!singles.some((s) => s.playerId === player.id)) singles.push({ playerId: player.id, singles: r.kind === 'singles', note: words || undefined });
+      }
+      continue;
+    }
     if (r.kind !== 'partners' && r.kind !== 'apart' && r.kind !== 'court') {
       if (words) leftOver.push(`"${words}" isn't something the draw can do. Keep it in mind when you check the draw.`);
       continue;
@@ -177,7 +190,7 @@ export function readNote(answer: NoteAnswer, here: NamedPlayer[], everyone: Name
       rules.push({ kind: r.kind, players, courtId: null, today: !r.always, note: words || undefined });
     }
   }
-  return { rules, leftOver };
+  return { rules, singles, leftOver };
 }
 
 /** A full name, or a first name only one person here (or failing that, at the club) has. */

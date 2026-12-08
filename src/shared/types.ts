@@ -59,6 +59,8 @@ export interface ProfileGuess {
 /** What the assistant made of an organiser's note: rules to confirm, and what it couldn't use. */
 export interface NoteReading {
   rules: NewRule[];
+  /** Players here today who are happy to play singles today, or not: set as their change for today once the organiser confirms. */
+  singles: { playerId: PlayerId; singles: boolean; note?: string }[];
   /** Parts of the note that aren't something the draw can do, or names it couldn't match. */
   leftOver: string[];
 }

@@ -448,6 +448,18 @@ export async function runCapture(
   if (await waitFor('.profile', 10)) await shot(main, '19b-profile');
   await click('.dialog .btn.primary');
 
+  // Two early arrivals who haven't said yes to singles, and courts free: the desk offers singles today.
+  club.endSession();
+  const early = club.getState().players.filter((p) => p.active && !p.junior && !p.preferences.singles).slice(0, 2);
+  for (const p of early) club.checkIn(p.id);
+  club.makeDraft();
+  await go('desk');
+  await shot(main, '24-desk-singles-offer');
+  await click('.singles-toggle', 0);
+  await shot(main, '24a-desk-singles-one', 600);
+  await click('.singles-toggle', 1);
+  await shot(main, '24b-desk-singles-court', 600);
+
   club.setOrganiserPin('2468');
   await go('players');
   await shot(main, '20-pin');

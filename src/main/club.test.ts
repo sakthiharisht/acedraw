@@ -738,6 +738,25 @@ describe('new players and changes for today', () => {
     expect(club.getState().changesForToday).toEqual([]);
   });
 
+  it('sits out two players with courts free until both say yes to singles for today', () => {
+    const { club } = setup();
+    // Early in the evening: an A1 and a C3, neither of whom has said yes to singles.
+    const ann = club.addPlayer({ name: 'Ann Lee', selfRating: 'A', level: 9 }, true);
+    const bob = club.addPlayer({ name: 'Bob Ng', selfRating: 'C', level: 1 }, true);
+    club.makeDraft();
+    expect(club.getState().draft).toMatchObject({ courts: [], sittingOut: expect.arrayContaining([ann.id, bob.id]) });
+
+    // The organiser asks, and marks them on the desk: one isn't enough for singles.
+    club.changeForToday(ann.id, { singles: true });
+    expect(club.getState().draft!.courts).toEqual([]);
+    club.changeForToday(bob.id, { singles: true });
+    const draft = club.getState().draft!;
+    expect(draft.sittingOut).toEqual([]);
+    expect(draft.courts).toHaveLength(1);
+    expect(draft.courts[0]).toMatchObject({ kind: 'singles' });
+    expect(draft.courts[0]!.teams.flat().sort()).toEqual([ann.id, bob.id].sort());
+  });
+
   it('keeps the games a player likes on their profile, and passes their note to the organisers', () => {
     const { club, repo } = setup();
     const [ann] = addPlayers(club, 1);
