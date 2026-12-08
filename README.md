@@ -1,24 +1,43 @@
 # AceDraw
 
-Club night check-in and doubles draw app for Avonhead Tennis Club, Christchurch. It replaces the club's 35-year-old draw program.
+Check-in and doubles draws for club nights, purpose-built for my local tennis club: Avonhead Tennis Club in Christchurch, New Zealand.
 
-Players check in when they arrive. AceDraw draws doubles (and singles when a court is spare) for up to 6 courts, the organiser reviews it, and the draw goes up on the boards inside and by the courts, with a round timer. Every match is remembered, so draws avoid repeat partners and opponents across weeks, keep games close, and respect each player's preferences.
+## Why it exists
 
-It runs fully offline on a Windows desktop, including its AI assistant, which runs on the same PC.
+Avonhead runs social doubles. Members turn up, check in, and are drawn into doubles for timed rounds on six courts, mixing with different people each round. For 35 years a home-made desktop program did the draw: players typed their name in, rated themselves A, B or C, and one button drew the courts. Its first draws were poor, so a volunteer at the desk fixed every round by hand while everyone waited.
 
-## Status
+AceDraw replaces it. The aim is a first draw good enough to publish as it is, and quick to fix when it isn't.
 
-In testing on the `alpha` branch.
+## How a club night works
 
-- Phase 1: draw engine, club database, check-in, organiser desk, players list, settings, the board and the Windows installer. Still to come: importing members from the old app.
-- Phase 2: the after-session rating review, requests for the draw, player profiles at a glance, and the AI assistant for sign-up, organiser notes and players' check-out comments.
-- Phase 3: kinds of session (such as juniors), the outdoor board, attendance reports and a way for players to tell the organisers something at any time. The clubhouse has no Wi-Fi, so there is no phone view: the outdoor screen connects by cable.
+1. Players check in on the desk PC when they arrive by tapping their name. Someone new adds themselves in three short steps, or types a code from the [sign-up page for phones](#signing-up-on-a-phone).
+2. AceDraw drafts the next round as people check in. The organiser looks it over, swaps anyone with a drag, and publishes it.
+3. The draw goes up on the screen inside and on the big screen by the courts. Once everyone is on court, the organiser starts the timer, and the boards count down to the bell.
+4. Players come off, the organiser publishes the next round, already drafted, and it goes again.
+5. Leaving, players say how their games were: too easy, just right or too hard.
+6. After the session, the Review screen suggests grade changes from that feedback and from the organiser's own changes to the draws. Nothing changes until an organiser approves it.
+
+## What makes a good draw
+
+For each round AceDraw tries thousands of draws and keeps the best. It weighs:
+
+- **Fair sit-outs, before anything else.** When there are more players than places, nobody sits out a second time while others haven't sat out once, and those who sat out recently go on first.
+- **Close games.** The two pairs on a court are as even as their grades allow, and nobody is far above or below the others on their court unless they've said they're happy to be.
+- **New partners and opponents.** Every match is remembered, so the draw avoids recent repeat partners most and repeat opponents next, across weeks as well as tonight.
+- **What each player likes.** Relaxed or hard-fought games, mixed or men's and women's doubles, playing with stronger or newer players, and singles when a court is free.
+- **The organiser's requests.** Keep two players together or apart, or keep someone on one court.
+
+Grades run from A1 down to C3. A new player's grade starts from their answers to the sign-up questions and stays provisional until an organiser confirms it.
+
+## Offline by design
+
+The clubhouse has no internet and no Wi-Fi, so AceDraw runs entirely on the club PC: the database, the draws, the screens (connected by cable), and the optional AI assistant and voice typing. Nothing is sent anywhere, and new versions go over on a USB stick.
 
 ## Screens
 
 - **Check in**: everyone on the club list, A to Z. Players tap their name to check in; the letters jump down the list and typing narrows it. The screen stays where it is after a check-in (and goes back to the top after a minute without use), and the welcome message has an Undo for a wrong tap. Messages show one at a time just under the menu bar, or inside a dialog under its title, and clear when you change screen. New players add themselves once, in three short steps: their name; three questions (how often they play now, any competition, how they rally, plus when they last competed if they have, since competition from over 5 years ago counts less), which set a starting grade for an organiser to confirm; then a check of it all. They can describe their tennis in their own words instead, typed or (with voice typing) spoken, and the AI assistant fills in what they made clear, for them to check. The check also asks, optionally, whether they'd like mixed doubles and their gender (which the draw needs for mixed, men's and ladies' doubles), with the rest of the games they like (relaxed or hard-fought, who with, singles) a tap away; Change for today offers them again later. Someone who answered the questions beforehand on the [sign-up page for phones](#signing-up-on-a-phone) taps **Have a sign-up code?** instead, types their name and code, and goes straight to the check. **Change for today**, on the welcome message or by tapping your name again, asks for relaxed or hard-fought games, who you're happy to play, or no singles, for this session only; the profile stays as it is, and "Change what you usually like" changes it for every session. Leaving asks how their games were, with room for a comment. **Tell the organisers something** takes a note from any player at any time, here today or not. At a juniors-only session the list shows juniors only, and at an adults-only one, adults only.
 - **Organiser** (PIN): the next round's draw. The strip at the top shows today's kind of session, which can be changed there. Drag a player onto another (or tap two) to swap them, and drag a court's top bar to move the whole match to another court; warnings update as you go. Lock a court to keep it when you redraw, or press Fix to make the single best swap for a court. Tap the link between two partners to keep them together when you redraw the rest; their court and opponents can still change, and Fix leaves them be. **Undo** (or Ctrl+Z) takes back the last change, one at a time, including Redraw and Start over. Once someone checks in or out the draft updates, and Undo starts afresh from there. Publish puts the draw on the board, where it says "Head to your court"; once everyone is on court, press **Start the timer** and the countdown begins. **Requests** above the courts keep two players together as partners, keep two apart, or keep someone on one court today; type a note and the AI assistant turns it into requests for you to confirm. A note can also say who's happy to play singles today, or not ("Ana can play singles against Ben"): that goes in as their change for today. Singles is only for players who've said yes to it, so when people sit out with courts free, the desk says so under Sitting out, and tapping those happy to play singles today puts two of them on a free court.
-- **Review** (PIN): after each session, suggested grade changes with their reasons, from six weeks of check-out feedback and the organiser's changes to the draws, and preference changes the AI assistant read in players' comments (such as wanting mixed doubles). The comments themselves are listed too. Nothing changes until an organiser approves. Grades only ever come from match history, never from what a player says about their level.
+- **Review** (PIN): after each session, suggested grade changes with their reasons, from six weeks of check-out feedback and the organiser's changes to the draws, and preference changes the AI assistant read in players' comments (such as wanting mixed doubles). The comments themselves are listed too. Nothing changes until an organiser approves. A comment such as "I'm better than my grade" never changes a grade on its own.
 - **Players** (PIN): confirm grades (A1 to C3), preferences, WTN, notes and who is a junior. **Profile** shows a player at a glance from the last six weeks: how often they come and on which days, who they play with, how their games felt, grade changes, what they've said, and for someone who added themselves, their answers to the sign-up questions. It's all from the club's records, so nothing in it is guessed.
 - **Reports** (PIN): attendance for the last 4 weeks, 3 months, 12 months or ever, for one kind of session or all: players at each session, the busiest days, how often each player came, new players, and regulars not seen lately. **Save player totals** and **Save every check-in** write a spreadsheet that opens in Excel. **How the draws are going** measures the same sessions against the product brief's targets: time from the bell to the next draw, changes by hand, repeat partners, fair sit-outs, two lopsided games in a row and how many players said their games were "just right", with each session in a table.
 - **Settings** (PIN): kinds of session, courts and their surfaces, screens, club name, club logo, colours, the AI assistant, voice typing and the organiser PIN.
@@ -134,3 +153,7 @@ To screenshot the screens that need weeks of history (reports, kinds of session,
 ## Data
 
 This repository holds code and made-up test players only. Real member data lives in a database file on the club PC and must never be committed; `.gitignore` excludes database files.
+
+## Licence
+
+Copyright (c) 2026 sakthiharisht. All rights reserved. The code is public so it can be read, but it isn't open source: using, copying or changing it needs permission. Avonhead Tennis Club may install and use it. See [LICENSE](LICENSE), and [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) for the parts that come from others under their own licences.

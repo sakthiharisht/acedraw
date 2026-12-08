@@ -91,7 +91,10 @@ if (logo) {
   console.log(`Logo: ${logoName}`);
 }
 
-// 5. The steps, for the club PC.
+// 5. Who wrote what, and on what terms.
+for (const file of ['LICENSE', 'THIRD-PARTY-NOTICES.txt']) copy(new URL(`../${file}`, import.meta.url), join(kit, file === 'LICENSE' ? 'LICENSE.txt' : file));
+
+// 6. The steps, for the club PC.
 writeFileSync(
   join(kit, 'READ-ME-FIRST.txt'),
   `Setting up AceDraw on the club PC

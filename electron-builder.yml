@@ -1,7 +1,7 @@
 # Windows installer for AceDraw. Build with: npm run dist
 appId: app.acedraw.desktop
 productName: AceDraw
-copyright: AceDraw
+copyright: Copyright © 2026 sakthiharisht. All rights reserved.
 directories:
   buildResources: build
   output: release
@@ -13,6 +13,11 @@ asar: true
 extraResources:
   - from: vendor/speech
     to: speech
+# AceDraw's licence, and the licences of what it includes (Electron's own are added by electron-builder).
+extraFiles:
+  - from: LICENSE
+    to: LICENSE.txt
+  - THIRD-PARTY-NOTICES.txt
 win:
   target:
     - target: nsis
