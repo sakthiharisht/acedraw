@@ -104,7 +104,10 @@ export interface ClubActions {
   drawReport(from: string, to: string, typeId: string | null): DrawReport;
   /** Saves the report as a spreadsheet, asking where; true if saved. */
   saveAttendance(kind: 'check-ins' | 'players', from: string, to: string, typeId: string | null): boolean | Promise<boolean>;
-  setOrganiserPin(pin: string, currentPin?: string): void;
+  /** Sets the PIN and returns its new recovery code, to show once. */
+  setOrganiserPin(pin: string, currentPin?: string): string;
+  /** Sets a new PIN with the recovery code, when nobody remembers the PIN; returns the next recovery code. */
+  recoverOrganiserPin(code: string, pin: string): string;
   verifyPin(pin: string): boolean;
 }
 
@@ -166,6 +169,7 @@ export const ACTION_NAMES: ActionName[] = [
   'drawReport',
   'saveAttendance',
   'setOrganiserPin',
+  'recoverOrganiserPin',
   'verifyPin',
 ];
 

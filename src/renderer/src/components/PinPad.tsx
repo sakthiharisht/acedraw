@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
+import { ForgotPin, RecoveryCodeDialog } from './PinRecovery';
 
-/** Asks for the organiser PIN. Typing works as well as tapping. */
-export function PinPad({ onUnlock }: { onUnlock: () => void }) {
+/** Asks for the organiser PIN. Typing works as well as tapping. "Forgot the PIN?" sets a new one with the recovery code. */
+export function PinPad({ recoverable, onUnlock }: { /** The PIN has a recovery code. */ recoverable: boolean; onUnlock: () => void }) {
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
+  const [forgot, setForgot] = useState(false);
+  const [newCode, setNewCode] = useState<string | null>(null);
 
   const submit = async (value: string) => {
     if (await api.verifyPin(value)) onUnlock();
@@ -22,6 +25,7 @@ export function PinPad({ onUnlock }: { onUnlock: () => void }) {
   };
 
   useEffect(() => {
+    if (forgot) return;
     const onKey = (e: KeyboardEvent) => {
       if (/^\d$/.test(e.key)) press(e.key);
       else if (e.key === 'Backspace') press('back');
@@ -30,6 +34,17 @@ export function PinPad({ onUnlock }: { onUnlock: () => void }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
+
+  if (newCode) {
+    return <RecoveryCodeDialog code={newCode} onClose={onUnlock} />;
+  }
+  if (forgot) {
+    return (
+      <div className="pin">
+        <ForgotPin recoverable={recoverable} onDone={setNewCode} onCancel={() => setForgot(false)} />
+      </div>
+    );
+  }
 
   return (
     <div className="pin">
@@ -50,6 +65,9 @@ export function PinPad({ onUnlock }: { onUnlock: () => void }) {
       <div className="pin-error" role="alert">
         {error}
       </div>
+      <button type="button" className="link" onClick={() => setForgot(true)}>
+        Forgot the PIN?
+      </button>
     </div>
   );
 }

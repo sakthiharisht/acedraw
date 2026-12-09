@@ -113,7 +113,7 @@ function Main({ route, state }: { route: string; state: ClubState }) {
       <Messages />
       <main className="page">
         {needsPin ? (
-          <PinPad onUnlock={() => setUnlocked(true)} />
+          <PinPad recoverable={state.organiserPinRecoverable} onUnlock={() => setUnlocked(true)} />
         ) : tab.route === 'desk' ? (
           <Desk state={state} />
         ) : tab.route === 'players' ? (

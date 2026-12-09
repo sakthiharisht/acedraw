@@ -870,6 +870,41 @@ button {
   font-weight: 600;
 }
 
+/* Forgot the PIN? and its recovery code */
+
+.forgot-pin {
+  display: grid;
+  gap: 14px;
+  width: min(440px, 100%);
+}
+
+.forgot-pin h2 {
+  text-align: center;
+}
+
+.forgot-pin p {
+  margin: 0;
+}
+
+.recovery-code {
+  margin: 6px 0;
+  padding: 18px 12px;
+  border-radius: 12px;
+  border: 2px dashed var(--line-2);
+  text-align: center;
+  font: 700 34px var(--display);
+  font-variant-numeric: slashed-zero;
+  letter-spacing: 0.12em;
+  user-select: all;
+}
+
+.pin-cleared {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--amber-soft);
+  font-weight: 600;
+}
+
 /* Organiser desk */
 
 .desk {

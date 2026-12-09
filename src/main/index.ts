@@ -11,6 +11,7 @@ import { findSpeech, transcribe } from './speech';
 import { ClubService } from './club';
 import { openDatabase } from './db/database';
 import { ClubRepo } from './db/repo';
+import { clearPinIfAsked } from './pinReset';
 
 // The board rings the bell without anyone touching it first.
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
@@ -176,6 +177,7 @@ async function start(): Promise<void> {
   const repo = new ClubRepo(openDatabase(join(dataDir, 'acedraw.db')));
   backup(repo, join(dataDir, 'backups'), new Date());
   const club = new ClubService(repo);
+  clearPinIfAsked(dataDir, () => club.clearOrganiserPin());
   screenUses = () => club.screenUses();
   const assistant = new Assistant(() => club.aiSettings());
   // After a session, and whenever the assistant becomes ready, it reads the comments it hasn't read yet.
@@ -312,6 +314,7 @@ async function start(): Promise<void> {
       return true;
     },
     setOrganiserPin: (pin, current) => club.setOrganiserPin(pin, current),
+    recoverOrganiserPin: (code, pin) => club.recoverOrganiserPin(code, pin),
     verifyPin: (pin) => club.verifyPin(pin),
   };
 

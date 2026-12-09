@@ -381,6 +381,10 @@ export interface ClubState {
   /** The round length for this kind of session. */
   roundMinutes: number;
   organiserPinSet: boolean;
+  /** The PIN has a recovery code; a PIN set before recovery codes existed has none. */
+  organiserPinRecoverable: boolean;
+  /** When the PIN was cleared with the reset file, as an ISO time, until a new PIN is set. */
+  organiserPinCleared: string | null;
   /** Waiting for an organiser, oldest first. */
   suggestions: Suggestion[];
   /** Standing rules and today's. */

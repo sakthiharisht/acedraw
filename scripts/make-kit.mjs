@@ -132,7 +132,9 @@ AceDraw needs 64-bit Windows 10 or 11.
      "Ready, using ${model}". On a PC with under 16 GB of memory it starts
      switched off; switch it on to try it.
    - Voice typing comes with AceDraw: plug in a microphone.
-   - Set an organiser PIN.
+   - Set an organiser PIN. AceDraw then shows a recovery code, once:
+     write it down and keep it away from the desk, such as with the club
+     secretary. "Forgot the PIN?" on the PIN screen takes it.
 
 5. Players
    The club PC starts with an empty list. Members sign themselves up at
@@ -143,6 +145,16 @@ AceDraw needs 64-bit Windows 10 or 11.
 
 Updating later: run a newer AceDraw-Setup over the top. The club's
 players and settings stay where they are.
+
+Forgotten PIN, and the recovery code lost too
+   1. Close AceDraw.
+   2. Open File Explorer, type  %APPDATA%\\AceDraw  in the address bar and
+      press Enter.
+   3. Make a new text file there called  reset-organiser-pin.txt
+      (right-click, New, Text Document). It can be empty.
+   4. Start AceDraw. The PIN is cleared and the file is deleted.
+   5. Go to Settings and set a new PIN straight away, and write down its
+      new recovery code.
 `,
 );
 console.log(`\nKit ready in ${kit} (${gb(copied)} copied this time). Copy the whole folder onto the USB stick.`);

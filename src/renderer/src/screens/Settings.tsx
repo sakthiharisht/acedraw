@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import type { AiStatus, BoardKind, ClubState, ScreenInfo, SessionFor, SessionTime, SessionType } from '../../../shared/types';
 import { api, useClubLogo } from '../api';
 import { PickAny, PickOne } from '../components/Choice';
+import { RecoveryCodeDialog } from '../components/PinRecovery';
 import { attempt, notify } from '../components/toast';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -16,13 +17,14 @@ export function Settings({ state }: { state: ClubState }) {
   const [currentPin, setCurrentPin] = useState('');
   const [pin, setPin] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
   const logo = useClubLogo(state.clubLogoVersion);
 
   const savePin = async (e: FormEvent) => {
     e.preventDefault();
     if (pin !== confirm) return notify("The two PINs don't match", 'error');
     await attempt(async () => {
-      await api.setOrganiserPin(pin, currentPin);
+      setRecoveryCode(await api.setOrganiserPin(pin, currentPin));
       notify('Organiser PIN saved', 'good');
       setCurrentPin('');
       setPin('');
@@ -116,11 +118,23 @@ export function Settings({ state }: { state: ClubState }) {
 
       <div className="card">
         <h2>Organiser PIN</h2>
-        <p>
-          {state.organiserPinSet
-            ? 'The Organiser, Players and Settings screens need this PIN. They lock again after 10 minutes without use.'
-            : 'No PIN yet, so anyone at the desk can open the organiser screens. Set one before the next session.'}
-        </p>
+        {state.organiserPinCleared && !state.organiserPinSet && (
+          <p className="pin-cleared" role="alert">
+            The PIN was cleared with the reset file on{' '}
+            {new Date(state.organiserPinCleared).toLocaleString('en-NZ', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}
+            . Anyone at the desk can open the organiser screens until you set a new one.
+          </p>
+        )}
+        {(state.organiserPinSet || !state.organiserPinCleared) && (
+          <p>
+            {state.organiserPinSet
+              ? 'The Organiser, Players and Settings screens need this PIN. They lock again after 10 minutes without use.'
+              : 'No PIN yet, so anyone at the desk can open the organiser screens. Set one before the next session.'}
+          </p>
+        )}
+        {state.organiserPinSet && !state.organiserPinRecoverable && (
+          <p className="muted">This PIN has no recovery code yet. Change the PIN, even to the same digits, to get one.</p>
+        )}
         <form onSubmit={savePin}>
           {state.organiserPinSet && (
             <label className="field">
@@ -140,6 +154,7 @@ export function Settings({ state }: { state: ClubState }) {
             {state.organiserPinSet ? 'Change PIN' : 'Set PIN'}
           </button>
         </form>
+        {recoveryCode && <RecoveryCodeDialog code={recoveryCode} onClose={() => setRecoveryCode(null)} />}
       </div>
     </div>
   );

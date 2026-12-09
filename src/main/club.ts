@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import {
   DEFAULT_CONFIG,
   evaluateDraw,
@@ -38,6 +38,7 @@ import type {
   StoredPlayer,
   Theme,
 } from '../shared/types';
+import { tidyCode } from '../shared/signupCode';
 import { COURT_SURFACES } from '../shared/types';
 import { makeClub } from '../sim/club';
 import { defaultAiSettings, memoryGb, type AiSettings } from './ai/assistant';
@@ -169,6 +170,8 @@ export class ClubService {
       sessionTypes: this.repo.listSessionTypes(),
       roundMinutes: sessionType.roundMinutes,
       organiserPinSet: this.repo.getSetting<string | null>('organiserPin', null) !== null,
+      organiserPinRecoverable: this.repo.getSetting<StoredSecret | null>('organiserPinRecovery', null) !== null,
+      organiserPinCleared: this.repo.getSetting<string | null>('organiserPinCleared', null),
       suggestions: this.repo.openSuggestions(),
       rules: this.repo.rules(session?.id),
       comments: this.repo
@@ -1019,17 +1022,47 @@ export class ClubService {
 
   // Organiser PIN
 
-  setOrganiserPin(pin: string, currentPin?: string): void {
+  /** Sets the organiser PIN and returns its recovery code, which is shown once and never kept. */
+  setOrganiserPin(pin: string, currentPin?: string): string {
     if (this.hasPin() && !this.verifyPin(currentPin ?? '')) throw new Error('The current PIN is wrong');
-    if (!/^\d{4,8}$/.test(pin)) throw new Error('A PIN is 4 to 8 digits');
-    const salt = randomBytes(16).toString('hex');
-    this.repo.setSetting('organiserPin', { salt, hash: hashPin(pin, salt) });
+    return this.storePin(pin);
+  }
+
+  /** Sets a new PIN with the recovery code given with the last one, for when nobody remembers the PIN. Returns the next recovery code. */
+  recoverOrganiserPin(code: string, pin: string): string {
+    const stored = this.repo.getSetting<StoredSecret | null>('organiserPinRecovery', null);
+    if (!stored || hashPin(tidyCode(code), stored.salt) !== stored.hash) throw new Error("That recovery code isn't right");
+    return this.storePin(pin);
+  }
+
+  /**
+   * The last resort, when the PIN and its recovery code are both lost: someone
+   * with access to this PC's files asks for it (see PIN_RESET_FILE). Anyone who
+   * can do that could change the database anyway, so it opens nothing new. The
+   * organiser screens say the PIN was cleared until a new one is set.
+   */
+  clearOrganiserPin(): void {
+    this.repo.setSetting('organiserPin', null);
+    this.repo.setSetting('organiserPinRecovery', null);
+    this.repo.setSetting('organiserPinCleared', this.iso());
     this.changed();
+  }
+
+  private storePin(pin: string): string {
+    if (!/^\d{4,8}$/.test(pin)) throw new Error('A PIN is 4 to 8 digits');
+    const code = Array.from({ length: RECOVERY_LENGTH }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
+    const salt = randomBytes(16).toString('hex');
+    const recoverySalt = randomBytes(16).toString('hex');
+    this.repo.setSetting('organiserPin', { salt, hash: hashPin(pin, salt) });
+    this.repo.setSetting('organiserPinRecovery', { salt: recoverySalt, hash: hashPin(code, recoverySalt) });
+    this.repo.setSetting('organiserPinCleared', null);
+    this.changed();
+    return code.match(/.{4}/g)!.join('-');
   }
 
   /** True if the PIN matches, or if no PIN has been set yet. */
   verifyPin(pin: string): boolean {
-    const stored = this.repo.getSetting<{ salt: string; hash: string } | null>('organiserPin', null);
+    const stored = this.repo.getSetting<StoredSecret | null>('organiserPin', null);
     return stored === null || hashPin(pin, stored.salt) === stored.hash;
   }
 
@@ -1292,6 +1325,23 @@ export function toCsv(rows: string[][]): string {
   };
   return rows.map((row) => row.map(cell).join(',')).join('\r\n') + '\r\n';
 }
+
+/** A PIN or recovery code as kept: never the thing itself. */
+interface StoredSecret {
+  salt: string;
+  hash: string;
+}
+
+/**
+ * A file that, found in the data folder when AceDraw starts, clears the
+ * organiser PIN; any name starting with this will do, so "reset-organiser-pin.txt"
+ * made in File Explorer works whether or not it shows extensions.
+ */
+export const PIN_RESET_FILE = 'reset-organiser-pin';
+
+/** Recovery codes: 12 characters of Crockford's base 32 (no I, L, O or U), shown in threes of four. */
+const CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+const RECOVERY_LENGTH = 12;
 
 function hashPin(pin: string, salt: string): string {
   return createHash('sha256').update(`${salt}:${pin}`).digest('hex');

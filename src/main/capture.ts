@@ -460,8 +460,22 @@ export async function runCapture(
   await click('.singles-toggle', 1);
   await shot(main, '24b-desk-singles-court', 600);
 
-  club.setOrganiserPin('2468');
+  const code = club.setOrganiserPin('2468');
   await go('players');
   await shot(main, '20-pin');
+  // Forgot the PIN: a new one with the recovery code, which brings a new code.
+  await click('.pin .link');
+  await type('.forgot-pin label:nth-of-type(1) input', code.toLowerCase());
+  await type('.forgot-pin label:nth-of-type(2) input', '1357');
+  await type('.forgot-pin label:nth-of-type(3) input', '1357');
+  await shot(main, '20a-forgot-pin', 300);
+  await click('.forgot-pin .btn.primary');
+  await shot(main, '20b-new-recovery-code', 500);
+  await click('.dialog-footer .btn.primary');
+  // The last resort: the reset file cleared it, and Settings says so.
+  club.clearOrganiserPin();
+  await go('settings');
+  await run(`document.querySelector('.pin-cleared')?.scrollIntoView({ block: 'center' })`);
+  await shot(main, '20c-pin-cleared', 400);
   app.quit();
 }

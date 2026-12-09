@@ -1,4 +1,4 @@
-import { mkdtempSync, existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +8,7 @@ import type { Feedback } from '../shared/types';
 import { ClubService, logoType } from './club';
 import { openDatabase } from './db/database';
 import { ClubRepo } from './db/repo';
+import { clearPinIfAsked } from './pinReset';
 
 const NIGHT = new Date('2026-12-08T18:00:00+13:00');
 
@@ -471,6 +472,47 @@ describe('organiser PIN', () => {
     expect(() => club.setOrganiserPin('9999', 'wrong')).toThrow(/current PIN/);
     club.setOrganiserPin('9999', '4321');
     expect(club.verifyPin('9999')).toBe(true);
+  });
+
+  it('gives a recovery code with each PIN, which sets a new PIN once', () => {
+    const { club } = setup();
+    const code = club.setOrganiserPin('4321');
+    expect(code).toMatch(/^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/);
+    expect(club.getState().organiserPinRecoverable).toBe(true);
+    expect(() => club.recoverOrganiserPin('AAAA-AAAA-AAAA', '1357')).toThrow(/recovery code isn't right/);
+    expect(club.verifyPin('4321')).toBe(true);
+
+    // Typed loosely: lower case, spaces, no dashes.
+    const next = club.recoverOrganiserPin(` ${code.replace(/-/g, ' ').toLowerCase()} `, '1357');
+    expect(club.verifyPin('1357')).toBe(true);
+    expect(club.verifyPin('4321')).toBe(false);
+    expect(next).not.toBe(code);
+    // The old code is spent; the new one works.
+    expect(() => club.recoverOrganiserPin(code, '2468')).toThrow(/recovery code isn't right/);
+    expect(() => club.recoverOrganiserPin(next, '12')).toThrow(/4 to 8 digits/);
+    club.recoverOrganiserPin(next, '2468');
+    expect(club.verifyPin('2468')).toBe(true);
+  });
+
+  it('clears the PIN with the reset file, once, and says so until a new PIN is set', () => {
+    const { club } = setup();
+    club.setOrganiserPin('4321');
+    const dir = mkdtempSync(join(tmpdir(), 'acedraw-pin-'));
+    expect(clearPinIfAsked(dir, () => club.clearOrganiserPin())).toBe(false);
+    expect(club.verifyPin('0000')).toBe(false);
+
+    // Made in File Explorer with extensions hidden, typed with ".txt": still found.
+    writeFileSync(join(dir, 'Reset-Organiser-PIN.txt.txt'), '');
+    expect(clearPinIfAsked(dir, () => club.clearOrganiserPin())).toBe(true);
+    expect(readdirSync(dir)).toEqual([]);
+    const state = club.getState();
+    expect(state.organiserPinSet).toBe(false);
+    expect(state.organiserPinRecoverable).toBe(false);
+    expect(state.organiserPinCleared).not.toBeNull();
+    expect(club.verifyPin('')).toBe(true);
+
+    club.setOrganiserPin('8642');
+    expect(club.getState().organiserPinCleared).toBeNull();
   });
 });
 
